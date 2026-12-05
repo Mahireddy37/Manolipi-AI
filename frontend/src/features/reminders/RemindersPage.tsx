@@ -1,0 +1,88 @@
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Bell, BellRing, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Page } from '../../components/layout/Page'
+import { Button, IconButton } from '../../components/ui/Button'
+import { Badge, EmptyState, PageHeader } from '../../components/ui/Display'
+import { ConfirmDialog } from '../../components/ui/Dialog'
+import { Toggle } from '../../components/ui/Form'
+import { useToast } from '../../components/ui/Toast'
+import { useWorkspace } from '../../data/hooks'
+import { deleteReminder, reminderLink, sendTestNotification, setReminderEnabled } from '../../data/repository'
+import { REPEAT_LABEL } from '../../data/schedule'
+import { formatInstant } from '../../data/time'
+import type { Reminder } from '../../data/types'
+import { ReminderFormDialog } from './ReminderFormDialog'
+
+export function RemindersPage() {
+  const ws = useWorkspace()
+  const toast = useToast()
+  const [params] = useSearchParams()
+  const focus = params.get('focus')
+  const [editing, setEditing] = useState<Reminder | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [deleting, setDeleting] = useState<Reminder | null>(null)
+
+  useEffect(() => {
+    if (focus) document.getElementById(`rem-${focus}`)?.scrollIntoView({ block: 'center' })
+  }, [focus])
+
+  const sorted = [...ws.reminders].sort((a, b) => (a.nextFireAt ?? 'z').localeCompare(b.nextFireAt ?? 'z'))
+
+  const test = async () => {
+    sendTestNotification()
+    let extra = ''
+    if ('Notification' in window) {
+      if (Notification.permission === 'default') await Notification.requestPermission()
+      if (Notification.permission === 'granted') {
+        try { new Notification('[Demo] MindFlow local test', { body: 'Simulated local test notification.' }); extra = ' A browser notification was also shown.' } catch { /* blocked */ }
+      }
+    }
+    toast(`Local test notification added to your inbox.${extra}`)
+  }
+
+  const status = (r: Reminder) => {
+    if (r.disabledByTask) return <Badge tone="amber" title="Paused automatically because its task was completed">Paused · task completed</Badge>
+    if (!r.enabled) return <Badge>Off</Badge>
+    if (!r.nextFireAt) return <Badge tone="neutral">{r.repeat === 'none' ? 'Fired' : 'Finished'}</Badge>
+    return <Badge tone="green">Scheduled</Badge>
+  }
+
+  return (
+    <Page>
+      <PageHeader
+        title="Reminders"
+        subtitle="One-time and recurring rules with a time zone and channel."
+        actions={<><Button icon={<BellRing size={16} />} onClick={test}>Send local test notification</Button><Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>New reminder</Button></>}
+      />
+
+      {sorted.length === 0 ? (
+        <div className="rounded-xl border border-line"><EmptyState icon={<Bell size={24} />} message="No reminders yet. Create one, or link a reminder to a task." action={<Button variant="primary" onClick={() => setCreating(true)}>New reminder</Button>} /></div>
+      ) : (
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+          {sorted.map((r) => (
+            <li key={r.id} id={`rem-${r.id}`} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${focus === r.id ? 'bg-blush' : ''}`}>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{r.title}</p>
+                <p className="mt-0.5 text-xs text-muted">
+                  {r.nextFireAt ? `Next: ${formatInstant(r.nextFireAt, r.timezone)}` : 'No upcoming occurrence'} · {REPEAT_LABEL[r.repeat]} · {r.timezone} · {r.channel === 'in_app' ? 'In-app (simulated)' : 'Browser (demo)'}
+                </p>
+                <p className="mt-0.5 text-xs">
+                  {status(r)}{' '}
+                  {(r.taskId || r.noteId || r.eventId) && <Link to={reminderLink(r)} className="ml-1 text-primary hover:underline">Open linked {r.taskId ? 'task' : r.noteId ? 'note' : 'event'}</Link>}
+                </p>
+              </div>
+              <div className="w-28"><Toggle checked={r.enabled} onChange={(v) => setReminderEnabled(r.id, v)} label="Enabled" /></div>
+              <IconButton label={`Edit reminder ${r.title}`} onClick={() => setEditing(r)}><Pencil size={16} /></IconButton>
+              <IconButton label={`Delete reminder ${r.title}`} onClick={() => setDeleting(r)}><Trash2 size={16} /></IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <ReminderFormDialog open={creating} onClose={() => setCreating(false)} />
+      <ReminderFormDialog open={!!editing} onClose={() => setEditing(null)} initial={editing ?? undefined} />
+      <ConfirmDialog open={!!deleting} danger title="Delete reminder?" confirmLabel="Delete" message={`“${deleting?.title}” will be removed.`} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) deleteReminder(deleting.id); setDeleting(null) }} />
+    </Page>
+  )
+}

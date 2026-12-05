@@ -1,0 +1,17 @@
+{
+  "name": "mindflow-ai-backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=20.6" },
+  "scripts": {
+    "start": "node --env-file=../.env src/server.js",
+    "dev": "node --watch --env-file=../.env src/server.js",
+    "test": "node --test tests/*.test.js",
+    "migrate": "node --env-file=../.env scripts/migrate.js",
+    "smoke": "node --env-file=../.env scripts/llm-smoke.js",
+    "import:holidays": "node --env-file=../.env scripts/import-holidays.js"
+  },
+  "dependencies": {},
+  "devDependencies": { "pg": "^8.13.0" }
+}

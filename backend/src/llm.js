@@ -1,0 +1,130 @@
+// Provider adapters. Both stream text deltas and map every failure to a small set of user-safe codes.
+// The API key is only ever placed in the outbound request header; it is never logged or returned.
+
+export class LLMError extends Error {
+  constructor(code, message, { status, retryAfterMs, retryable = false } = {}) {
+    super(message)
+    Object.assign(this, { code, status, retryAfterMs, retryable })
+  }
+}
+
+const USER_MESSAGES = {
+  llm_timeout: 'The AI provider took too long to respond. Please try again.',
+  llm_rate_limited: 'The AI provider is rate-limiting requests (free tiers have strict limits). Wait a moment and try again.',
+  llm_unavailable: 'The AI provider is temporarily unavailable. Please try again shortly.',
+  llm_misconfigured: 'The AI provider rejected the server configuration. Ask the administrator to check the LLM settings.',
+  llm_bad_response: 'The AI provider returned an unexpected response. Please try again.',
+}
+export const llmUserMessage = (code) => USER_MESSAGES[code] ?? USER_MESSAGES.llm_unavailable
+
+function classify(status, bodyText, headers) {
+  const ra = Number(headers?.get?.('retry-after'))
+  const retryAfterMs = Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 8000) : undefined
+  if (status === 429) return new LLMError('llm_rate_limited', `HTTP 429`, { status, retryAfterMs, retryable: true })
+  if (status === 408 || status === 504) return new LLMError('llm_timeout', `HTTP ${status}`, { status, retryable: true })
+  if (status >= 500 || status === 529) return new LLMError('llm_unavailable', `HTTP ${status}`, { status, retryAfterMs, retryable: true })
+  if (status === 401 || status === 403 || status === 404) return new LLMError('llm_misconfigured', `HTTP ${status}`, { status })
+  return new LLMError('llm_bad_response', `HTTP ${status} ${String(bodyText).slice(0, 120).replace(/\s+/g, ' ')}`, { status })
+}
+
+async function* sse(res, idleMs, signal) {
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  try {
+    for (;;) {
+      const chunk = await Promise.race([
+        reader.read(),
+        new Promise((_, rej) => setTimeout(() => rej(new LLMError('llm_timeout', 'stream idle', { retryable: false })), idleMs)),
+      ])
+      if (chunk.done) break
+      buf += dec.decode(chunk.value, { stream: true })
+      let i
+      while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
+        const block = buf.slice(0, i)
+        buf = buf.slice(i).replace(/^\r?\n\r?\n/, '')
+        const data = block.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n')
+        if (data) yield data
+      }
+      if (signal?.aborted) break
+    }
+  } finally {
+    try { await reader.cancel() } catch { /* ignore */ }
+  }
+}
+
+function buildRequest(llm, { system, messages }) {
+  if (llm.provider === 'anthropic') {
+    return {
+      url: `${llm.baseUrl}/v1/messages`,
+      headers: { 'content-type': 'application/json', 'x-api-key': llm.apiKey, 'anthropic-version': '2023-06-01' },
+      body: { model: llm.model, max_tokens: llm.maxTokens, system, messages, stream: true },
+    }
+  }
+  return {
+    url: `${llm.baseUrl}/chat/completions`,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${llm.apiKey}` },
+    body: { model: llm.model, max_tokens: llm.maxTokens, messages: [{ role: 'system', content: system }, ...messages], stream: true },
+  }
+}
+
+function deltaOf(llm, data) {
+  if (data === '[DONE]') return { done: true }
+  let j
+  try { j = JSON.parse(data) } catch { return {} }
+  if (llm.provider === 'anthropic') {
+    if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') return { text: j.delta.text }
+    if (j.type === 'message_stop') return { done: true }
+    if (j.type === 'error') throw new LLMError(j.error?.type === 'overloaded_error' ? 'llm_unavailable' : j.error?.type === 'rate_limit_error' ? 'llm_rate_limited' : 'llm_bad_response', 'stream error')
+    return {}
+  }
+  if (j.error) throw new LLMError('llm_bad_response', 'stream error')
+  const t = j.choices?.[0]?.delta?.content
+  return typeof t === 'string' && t ? { text: t } : {}
+}
+
+/**
+ * Streams the completion. Connection-time failures (429/5xx/network/timeout before the first byte) are retried with
+ * backoff, honouring Retry-After. Once text has started flowing a failure is surfaced, not retried (no duplicate text).
+ */
+export async function* streamCompletion(cfg, req, { fetchImpl = fetch, signal, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const llm = cfg.llm
+  const r = buildRequest(llm, req)
+  let attempt = 0
+  for (;;) {
+    const timeout = AbortSignal.timeout(llm.timeoutMs)
+    const sig = signal ? AbortSignal.any([signal, timeout]) : timeout
+    let res
+    try {
+      res = await fetchImpl(r.url, { method: 'POST', headers: r.headers, body: JSON.stringify(r.body), signal: sig })
+      if (!res.ok) throw classify(res.status, await res.text().catch(() => ''), res.headers)
+    } catch (e) {
+      const err = e instanceof LLMError ? e : signal?.aborted ? e : timeout.aborted ? new LLMError('llm_timeout', 'timeout', { retryable: true }) : new LLMError('llm_unavailable', 'network', { retryable: true })
+      if (signal?.aborted) throw e
+      if (err.retryable && attempt < llm.retries) {
+        attempt++
+        await sleep(err.retryAfterMs ?? Math.min(500 * 2 ** attempt, 4000))
+        continue
+      }
+      throw err
+    }
+    let started = false
+    try {
+      for await (const data of sse(res, Math.min(llm.timeoutMs, 20000), sig)) {
+        const d = deltaOf(llm, data)
+        if (d.text) { started = true; yield d.text }
+        if (d.done) return
+      }
+      return
+    } catch (e) {
+      if (signal?.aborted) throw e
+      const err = e instanceof LLMError ? e : timeout.aborted ? new LLMError('llm_timeout', 'timeout') : new LLMError('llm_unavailable', 'stream interrupted')
+      if (!started && err.code !== 'llm_misconfigured' && attempt < llm.retries) {
+        attempt++
+        await sleep(Math.min(500 * 2 ** attempt, 4000))
+        continue
+      }
+      throw err
+    }
+  }
+}
