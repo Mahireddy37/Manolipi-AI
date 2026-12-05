@@ -474,7 +474,7 @@ Deployment configuration (Dockerfiles, CI, hosting manifests) is **not included*
 
 ## Current Limitations and Future Enhancements
 
-**Limitations of the current build (verified in code)**
+**Limitations of the current build **
 
 - Reminder delivery is simulated in-app and works only while the app is open.
 - Browser → Supabase sync is one-way. Data is not pulled from the database into the browser.
@@ -482,7 +482,7 @@ Deployment configuration (Dockerfiles, CI, hosting manifests) is **not included*
 - The assistant cannot create calendar events, and cannot edit or delete records.
 - Free-slot suggestions use fixed working hours and one hour per task.
 
-**Planned (not implemented)**
+**Planned**
 
 - Push notifications (FCM), registered devices and background alarms
 - Recurring calendar events and recurring tasks
@@ -493,8 +493,3 @@ Deployment configuration (Dockerfiles, CI, hosting manifests) is **not included*
 - Two-way sync, so the database can populate the browser
 - Tables already drafted in `database/schema_future.sql`: note versions, files, push devices, outbox, audit log, AI run telemetry, vector chunks
 
-## Repository Information
-
-- **Repository:** `https://github.com/<your-username>/<your-repository>` *(replace with your URL)*
-- **License:** *(add your chosen license)*
-- **Contributing:** open an issue or pull request. Run `npm run typecheck && npm test` in `frontend/` and `npm test` in `backend/` before submitting.
