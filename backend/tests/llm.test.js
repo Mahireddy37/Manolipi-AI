@@ -37,6 +37,23 @@ describe('LLM adapters', () => {
     const fetchImpl = async () => new Response('x', { status: 429 })
     await assert.rejects(collect(streamCompletion(cfgFor('openai', 1), { system: 's', messages: [] }, { fetchImpl, ...noSleep })), (e) => e instanceof LLMError && e.code === 'llm_rate_limited')
   })
+  it('an empty completion is retried, then succeeds; if it stays empty the cause is kept for the log', async () => {
+    const empty = () => new Response(sseBody([`data: ${JSON.stringify({ choices: [{ delta: { role: 'assistant' }, finish_reason: 'stop' }] })}\n\n`, 'data: [DONE]\n\n']), { status: 200 })
+    let n = 0
+    const out = await collect(streamCompletion(cfgFor('openai'), { system: 's', messages: [] }, { fetchImpl: async () => (++n < 2 ? empty() : new Response(sseBody(openai('real answer')), { status: 200 })), ...noSleep }))
+    assert.equal(out, 'real answer'); assert.equal(n, 2)
+    await assert.rejects(collect(streamCompletion(cfgFor('openai', 1), { system: 's', messages: [] }, { fetchImpl: async () => empty(), ...noSleep })),
+      (e) => e instanceof LLMError && e.code === 'llm_bad_response' && /empty completion \(finish_reason=stop\)/.test(e.message))
+  })
+  it('an error delivered inside a 200 stream keeps its meaning (also when wrapped in an array) and is retried', async () => {
+    const err = (obj) => new Response(sseBody([`data: ${JSON.stringify(obj)}\n\n`]), { status: 200 })
+    let n = 0
+    const out = await collect(streamCompletion(cfgFor('openai'), { system: 's', messages: [] }, { fetchImpl: async () => (++n === 1 ? err([{ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'quota' } }]) : new Response(sseBody(openai('ok')), { status: 200 })), ...noSleep }))
+    assert.equal(out, 'ok'); assert.equal(n, 2)
+    await assert.rejects(collect(streamCompletion(cfgFor('openai', 0), { system: 's', messages: [] }, { fetchImpl: async () => err({ error: { code: 429, message: 'quota' } }), ...noSleep })), (e) => e.code === 'llm_rate_limited')
+    await assert.rejects(collect(streamCompletion(cfgFor('openai', 0), { system: 's', messages: [] }, { fetchImpl: async () => err({ error: { code: 503, status: 'UNAVAILABLE', message: 'busy' } }), ...noSleep })), (e) => e.code === 'llm_unavailable')
+    await assert.rejects(collect(streamCompletion(cfgFor('openai', 0), { system: 's', messages: [] }, { fetchImpl: async () => err({ error: { code: 400, message: 'bad request detail' } }), ...noSleep })), (e) => e.code === 'llm_bad_response' && /bad request detail/.test(e.message))
+  })
   it('maps 5xx, auth errors, network failure and timeouts', async () => {
     const run = (fetchImpl, retries = 0) => collect(streamCompletion(cfgFor('openai', retries), { system: 's', messages: [] }, { fetchImpl, ...noSleep }))
     await assert.rejects(run(async () => new Response('', { status: 503 })), { code: 'llm_unavailable' })

@@ -78,9 +78,17 @@ function deltaOf(llm, data) {
     if (j.type === 'error') throw new LLMError(j.error?.type === 'overloaded_error' ? 'llm_unavailable' : j.error?.type === 'rate_limit_error' ? 'llm_rate_limited' : 'llm_bad_response', 'stream error')
     return {}
   }
-  if (j.error) throw new LLMError('llm_bad_response', 'stream error')
-  const t = j.choices?.[0]?.delta?.content
-  return typeof t === 'string' && t ? { text: t } : {}
+  if (Array.isArray(j)) j = j[0] ?? {} // some providers wrap a streamed error in an array
+  if (j.error) {
+    const code = Number(j.error.code ?? j.error.status), word = String(j.error.status ?? j.error.type ?? '')
+    if (code === 429 || /RESOURCE_EXHAUSTED|rate_limit/i.test(word)) throw new LLMError('llm_rate_limited', 'HTTP 429 (in stream)', { status: 429, retryable: true })
+    if (code >= 500 || /UNAVAILABLE|INTERNAL|overloaded/i.test(word)) throw new LLMError('llm_unavailable', `HTTP ${code || 503} (in stream)`, { status: code || 503, retryable: true })
+    throw new LLMError('llm_bad_response', `stream error ${code || word} ${String(j.error.message ?? '').slice(0, 120).replace(/\s+/g, ' ')}`)
+  }
+  const c = j.choices?.[0]
+  const t = c?.delta?.content
+  const finish = typeof c?.finish_reason === 'string' ? c.finish_reason : undefined
+  return typeof t === 'string' && t ? { text: t, finish } : finish ? { finish } : {}
 }
 
 /**
@@ -108,13 +116,17 @@ export async function* streamCompletion(cfg, req, { fetchImpl = fetch, signal, s
       }
       throw err
     }
-    let started = false
+    let started = false, finish = ''
     try {
       for await (const data of sse(res, Math.min(llm.timeoutMs, 20000), sig)) {
         const d = deltaOf(llm, data)
+        if (d.finish) finish = d.finish
         if (d.text) { started = true; yield d.text }
-        if (d.done) return
+        if (d.done) break
       }
+      // A completion that ended without a single character (provider hiccup, filtered or cut-off output) is not an answer:
+      // nothing has been shown yet, so it is safe to ask again.
+      if (!started) throw new LLMError('llm_bad_response', `empty completion${finish ? ` (finish_reason=${finish})` : ''}`, { retryable: true })
       return
     } catch (e) {
       if (signal?.aborted) throw e

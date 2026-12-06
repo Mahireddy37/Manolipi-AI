@@ -87,6 +87,12 @@ function toLlmMessages(history, turn) {
 /**
  * @param emit (event, data) => void   SSE writer
  */
+const PROVIDER_COOLDOWN_MS = 30_000
+const PROVIDER_BUSY = new WeakMap() // streamLLM function (one per running app) -> time until which the provider is treated as rate-limited
+
+/** Keys and bearer tokens never belong in a log line, whatever the provider echoes back. */
+const redact = (s) => String(s ?? '').replace(/AIza[\w-]{20,}/g, '<key>').replace(/Bearer\s+\S+/gi, 'Bearer <token>').replace(/([?&]key=)[^&\s]+/gi, '$1<key>').replace(/\bsk-[\w-]{10,}/g, '<key>').slice(0, 300)
+
 export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Date.now() }) {
   const input = validateChatBody(body, cfg.limits)
   const ctx = await ensureAllowed(db)
@@ -104,7 +110,8 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   } else conv = await db.createConversation(ws, titleFrom(input.message))
 
   const priorDesc = cfg.limits.historyMessages ? await db.listMessages(conv.id, cfg.limits.historyMessages, true) : []
-  const history = [...priorDesc].reverse()
+  // A failed turn leaves its question saved without an answer. When the user retries the same question, do not show it to the model twice.
+  const history = [...priorDesc].reverse().filter((m, i, a) => !(m.role === 'user' && ((a[i + 1]?.role === 'user' && a[i + 1].body === m.body) || (i === a.length - 1 && m.body === input.message))))
   const scopeNote = input.scope.noteId
   const userMsg = await db.insertMessage({ workspace_id: ws, conversation_id: conv.id, role: 'user', body: input.message, scope: input.scope.kind, scope_note_id: scopeNote })
   emit('meta', { conversationId: conv.id, userMessageId: userMsg.id, title: conv.title })
@@ -120,8 +127,14 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   // This keeps free-tier request usage at one call per question in the common case.
   const retrieveWith = (understood) => retrieve({ db, ctx, question: input.message, scope: input.scope, uiContext: ui, conversationId: conv.id, understood, nowMs: now, budget: cfg.limits.maxContextChars })
   let r = await retrieveWith(null)
-  if (cfg.limits.understand && (needsRewrite(r) || (history.length > 0 && looksLikeFollowUp(input.message)))) {
-    const understood = await understandQuery({ cfg, streamLLM, question: input.message, history, signal })
+  // Free-tier providers rate-limit per minute. After one 429, skip the optional rewrite call for a short while so the answer call
+  // (the one the user is waiting for) gets the remaining quota instead of competing with a call that is only a nicety.
+  const guarded = async function* (c, req, o) {
+    try { yield* streamLLM(c, req, o) } catch (e) { if (e instanceof LLMError && e.code === 'llm_rate_limited') PROVIDER_BUSY.set(streamLLM, Date.now() + PROVIDER_COOLDOWN_MS); throw e }
+  }
+  const providerBusy = (PROVIDER_BUSY.get(streamLLM) ?? 0) > Date.now()
+  if (cfg.limits.understand && !providerBusy && (needsRewrite(r) || (history.length > 0 && looksLikeFollowUp(input.message)))) {
+    const understood = await understandQuery({ cfg, streamLLM: guarded, question: input.message, history, signal })
     if (understood) r = await retrieveWith(understood)
   }
   emit('status', { phase: 'retrieved', records: r.sources.length })
@@ -130,7 +143,7 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   const filter = new ProposalFilter()
   let streamed = ''
   try {
-    for await (const chunk of streamLLM(cfg, { system: fullSystem(), messages: toLlmMessages(history, turn) }, { signal })) {
+    for await (const chunk of guarded(cfg, { system: fullSystem(), messages: toLlmMessages(history, turn) }, { signal })) {
       const out = filter.push(chunk)
       if (out) { streamed += out; emit('delta', { text: out }) }
     }
@@ -139,12 +152,13 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   } catch (e) {
     if (signal?.aborted) return
     const code = e instanceof LLMError ? e.code : 'llm_unavailable'
+    if (cfg.appEnv !== 'test') console.error(`[llm] ${code}: ${redact(e?.message)} (model ${cfg.llm.model})`) // the cause for the operator; the user sees only the safe message
     emit('error', { code, message: llmUserMessage(code), conversationId: conv.id, userMessageId: userMsg.id })
     return
   }
 
   let { text, json } = splitProposals(filter.raw)
-  if (!text.trim() && !json) { emit('error', { code: 'llm_bad_response', message: llmUserMessage('llm_bad_response'), conversationId: conv.id, userMessageId: userMsg.id }); return }
+  if (!text.trim() && !json) { if (cfg.appEnv !== 'test') console.error(`[llm] llm_bad_response: answer had no visible text after removing proposals (model ${cfg.llm.model})`); emit('error', { code: 'llm_bad_response', message: llmUserMessage('llm_bad_response'), conversationId: conv.id, userMessageId: userMsg.id }); return }
   let leaked = false
   if (leakCheck(filter.raw, cfg)) { text = OFF_TOPIC; json = null; leaked = true }
   const checked = validateCitations(text, r.sources)

@@ -265,7 +265,7 @@ export function AssistantPage() {
             <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-danger-soft px-4 py-2 text-sm">
               <span className="min-w-0 flex-1">{error.message}</span>
               {error.code === 'consent_required' && <Button size="sm" variant="primary" onClick={() => { updateSettings({ aiCloudConsent: true }); void flushSync() }}>Allow</Button>}
-              {error.retry && !['consent_required', 'ai_disabled', 'message_too_long'].includes(error.code) && <Button size="sm" disabled={busy} onClick={() => void send(error.retry)}>Try again</Button>}
+              {error.retry && !['consent_required', 'ai_disabled', 'message_too_long'].includes(error.code) && <Button size="sm" disabled={busy} onClick={() => void send(error.retry, { regenerate: true })}>Try again</Button>}
             </div>
           )}
         </div>

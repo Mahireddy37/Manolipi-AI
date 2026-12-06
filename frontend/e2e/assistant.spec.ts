@@ -127,5 +127,6 @@ test.describe('assistant input', () => {
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByText('Second try works.')).toBeVisible()
     expect(b.hits.map((h) => h.body.message)).toEqual(['hello again', 'hello again'])
+    await expect(page.getByText('hello again', { exact: true })).toHaveCount(1) // the question is not shown twice after Try again
   })
 })
