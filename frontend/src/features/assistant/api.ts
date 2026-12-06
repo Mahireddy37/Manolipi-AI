@@ -74,8 +74,11 @@ async function token(): Promise<string> {
 // The backend runs on a free tier that sleeps when idle: the first request can hang for up to a minute, or fail before any response
 // (the host's wake-up page carries no CORS headers, so the browser reports a bare TypeError). Both are waiting, not errors.
 const CONNECT_MS = 100_000 // headers must arrive within this
-const WAKE_MS = 75_000 // how long to keep checking /health before giving up
+const WAKE_MS = 75_000 // how long to keep checking whether the backend is up before giving up
 const IDLE_MS = 60_000 // a stream that goes silent this long is treated as interrupted
+// Wake-up ping: an ordinary API route that answers 401 without a token. Privacy extensions and ad blockers commonly block
+// URLs named like /health, which would make a sleeping backend look permanently down.
+const PING = `${BASE}/api/ai/conversations`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const withDeadline = (a: AbortSignal | undefined, ms: number): { signal: AbortSignal; done: () => void } => {
@@ -89,7 +92,7 @@ const withDeadline = (a: AbortSignal | undefined, ms: number): { signal: AbortSi
 /** Fire-and-forget request that wakes a sleeping backend while the user is still typing. Never throws. */
 export function warmBackend(): void {
   if (!BASE) return
-  void fetch(`${BASE}/health`, { cache: 'no-store' }).catch(() => undefined)
+  void fetch(PING, { cache: 'no-store' }).catch(() => undefined)
 }
 
 async function waitUntilAwake(signal?: AbortSignal): Promise<boolean> {
@@ -97,8 +100,8 @@ async function waitUntilAwake(signal?: AbortSignal): Promise<boolean> {
   while (Date.now() < until && !signal?.aborted) {
     const t = withDeadline(signal, 8000)
     try {
-      const r = await fetch(`${BASE}/health`, { cache: 'no-store', signal: t.signal })
-      if (r.ok) return true
+      const r = await fetch(PING, { cache: 'no-store', signal: t.signal })
+      if (r.status < 500) return true // any real answer (here 401, as no token is sent) means the app is up
     } catch { /* still starting */ } finally { t.done() }
     await sleep(3000)
   }
@@ -107,7 +110,7 @@ async function waitUntilAwake(signal?: AbortSignal): Promise<boolean> {
 
 /**
  * fetch with a deadline. If the backend is unreachable or answers 502/503/504 (the platform's "starting up" responses; the app
- * itself never ran, so repeating the request cannot duplicate anything), tell the caller it is waking, wait for /health, retry once.
+ * itself never ran, so repeating the request cannot duplicate anything), tell the caller it is waking, wait until it answers, retry once.
  */
 async function reach(url: string, init: RequestInit, signal: AbortSignal | undefined, onWaking?: () => void): Promise<Response> {
   const attempt = async () => {

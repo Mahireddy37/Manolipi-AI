@@ -15,7 +15,12 @@ type Hit = { body: { message: string }; auth: string | undefined }
 async function backend(context: BrowserContext, handler: (n: number, route: Route) => Promise<void> | void) {
   const hits: Hit[] = []
   let health = 0
-  await context.route(`${API}/health`, (r) => { health++; return r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"ok":true}' }) })
+  // the wake-up ping is an unauthenticated GET to an ordinary API route (answers 401); signed-in list requests get the empty list
+  await context.route(`${API}/api/ai/conversations`, async (r) => {
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS })
+    if (!(await r.request().headerValue('authorization'))) { health++; return r.fulfill({ status: 401, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"error":{"code":"unauthenticated","message":"Sign in"}}' }) }
+    return r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"conversations":[]}' })
+  })
   await context.route(`${API}/api/ai/chat`, async (r) => {
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS })
     hits.push({ body: r.request().postDataJSON(), auth: await r.request().headerValue('authorization') ?? undefined })
