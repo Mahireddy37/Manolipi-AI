@@ -221,7 +221,7 @@ export async function streamChat(
       else if (ev === 'done') {
         finished = true
         h.onDone(j)
-      } else if (ev === 'error') throw new ApiError(j.code, j.message)
+      } else if (ev === 'error') throw new ApiError(j.code, j.detail ? `${j.message} [${j.detail}]` : j.message) // detail = short reason code, e.g. http_400_INVALID_ARGUMENT
     }
   }
   if (!finished) throw new ApiError('interrupted', 'The answer was interrupted. Please try again.')

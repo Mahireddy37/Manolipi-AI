@@ -134,4 +134,21 @@ test.describe('assistant input', () => {
     expect(b.hits.map((h) => h.body.message)).toEqual(['hello again', 'hello again'])
     await expect(page.getByText('hello again', { exact: true })).toHaveCount(1) // the question is not shown twice after Try again
   })
+
+  test('a provider failure inside the stream shows the safe message with its short reason code', async ({ page, context }) => {
+    await backend(context, (_n, r) => r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' }, body: `event: meta
+data: ${JSON.stringify({ conversationId: 'c1', userMessageId: 'u1', title: 'T' })}
+
+event: error
+data: ${JSON.stringify({ code: 'llm_bad_response', message: 'The AI provider returned an unexpected response. Please try again.', detail: 'http_400_INVALID_ARGUMENT' })}
+
+` }))
+    await login(page, 'a@example.test')
+    await page.goto('/assistant')
+    await page.getByRole('button', { name: 'Allow and continue' }).click()
+    await page.locator('#ai-input').fill('details for "tomorrow i want to go for a trip"')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('alert').getByText('The AI provider returned an unexpected response. Please try again. [http_400_INVALID_ARGUMENT]')).toBeVisible()
+    await expect(page.locator('#ai-input')).toBeEnabled()
+  })
 })

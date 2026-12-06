@@ -54,6 +54,15 @@ describe('LLM adapters', () => {
     await assert.rejects(collect(streamCompletion(cfgFor('openai', 0), { system: 's', messages: [] }, { fetchImpl: async () => err({ error: { code: 503, status: 'UNAVAILABLE', message: 'busy' } }), ...noSleep })), (e) => e.code === 'llm_unavailable')
     await assert.rejects(collect(streamCompletion(cfgFor('openai', 0), { system: 's', messages: [] }, { fetchImpl: async () => err({ error: { code: 400, message: 'bad request detail' } }), ...noSleep })), (e) => e.code === 'llm_bad_response' && /bad request detail/.test(e.message))
   })
+  it('failures carry a short safe reason code (enum only), never the provider text or any key', async () => {
+    const body = JSON.stringify({ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid. key=AIzaSyFAKEFAKEFAKEFAKEFAKEFAKE1234567', details: [{ reason: 'API_KEY_INVALID' }] } })
+    const e = await collect(streamCompletion(cfgFor('openai', 0), { system: 's', messages: [] }, { fetchImpl: async () => new Response(body, { status: 400 }), ...noSleep })).catch((x) => x)
+    assert.equal(e.code, 'llm_bad_response')
+    assert.equal(e.detail, 'http_400_INVALID_ARGUMENT/API_KEY_INVALID')
+    assert.match(e.detail, /^[A-Za-z0-9_./-]+$/)
+    const q = await collect(streamCompletion(cfgFor('openai', 0), { system: 's', messages: [] }, { fetchImpl: async () => new Response('<html>nope</html>', { status: 429 }), ...noSleep })).catch((x) => x)
+    assert.equal(q.detail, 'http_429')
+  })
   it('maps 5xx, auth errors, network failure and timeouts', async () => {
     const run = (fetchImpl, retries = 0) => collect(streamCompletion(cfgFor('openai', retries), { system: 's', messages: [] }, { fetchImpl, ...noSleep }))
     await assert.rejects(run(async () => new Response('', { status: 503 })), { code: 'llm_unavailable' })

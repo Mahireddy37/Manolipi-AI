@@ -33,6 +33,19 @@ describe('retry after a failed turn', () => {
   })
 })
 
+describe('error reason code reaches the user', () => {
+  it('the SSE error event carries the short detail code next to the safe message', async () => {
+    const s = newStore(), u = addUser(s)
+    const t = await boot({ store: s, llm: () => { throw new LLMError('llm_bad_response', 'HTTP 400 raw text sk-test-secret-key-0123456789', { detail: 'http_400_INVALID_ARGUMENT' }) } })
+    try {
+      const r = await t.chat(u.token, { message: 'hello workspace' })
+      assert.equal(r.error.code, 'llm_bad_response')
+      assert.equal(r.error.detail, 'http_400_INVALID_ARGUMENT')
+      assert.doesNotMatch(JSON.stringify(r.events), /sk-test|raw text/)
+    } finally { t.close() }
+  })
+})
+
 describe('provider rate limiting', () => {
   it('after a 429 the optional rewrite call is skipped for a while, so the answer call gets the quota', async () => {
     const s = newStore(), u = addUser(s)

@@ -2,10 +2,23 @@
 // The API key is only ever placed in the outbound request header; it is never logged or returned.
 
 export class LLMError extends Error {
-  constructor(code, message, { status, retryAfterMs, retryable = false } = {}) {
+  // detail: a short machine-readable reason (letters, digits, _ . / - only) that is safe to show next to the user-facing message,
+  // e.g. "http_400_INVALID_ARGUMENT". It never contains provider text, prompts or keys.
+  constructor(code, message, { status, retryAfterMs, retryable = false, detail } = {}) {
     super(message)
-    Object.assign(this, { code, status, retryAfterMs, retryable })
+    Object.assign(this, { code, status, retryAfterMs, retryable, detail })
   }
+}
+
+const safeToken = (s) => String(s ?? '').replace(/[^A-Za-z0-9_./-]/g, '').slice(0, 48)
+/** Provider error bodies carry an enum such as INVALID_ARGUMENT or RESOURCE_EXHAUSTED; keep only that, never the free text. */
+function reasonOf(bodyText) {
+  try {
+    const j = JSON.parse(bodyText)
+    const e = (Array.isArray(j) ? j[0] : j)?.error
+    const d = Array.isArray(e?.details) ? e.details.find((x) => typeof x?.reason === 'string')?.reason : ''
+    return [safeToken(e?.status ?? e?.type), safeToken(d)].filter(Boolean).join('/')
+  } catch { return '' }
 }
 
 const USER_MESSAGES = {
@@ -18,13 +31,15 @@ const USER_MESSAGES = {
 export const llmUserMessage = (code) => USER_MESSAGES[code] ?? USER_MESSAGES.llm_unavailable
 
 function classify(status, bodyText, headers) {
+  const reason = reasonOf(bodyText)
+  const detail = `http_${status}${reason ? '_' + reason : ''}`
   const ra = Number(headers?.get?.('retry-after'))
   const retryAfterMs = Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 8000) : undefined
-  if (status === 429) return new LLMError('llm_rate_limited', `HTTP 429`, { status, retryAfterMs, retryable: true })
-  if (status === 408 || status === 504) return new LLMError('llm_timeout', `HTTP ${status}`, { status, retryable: true })
-  if (status >= 500 || status === 529) return new LLMError('llm_unavailable', `HTTP ${status}`, { status, retryAfterMs, retryable: true })
-  if (status === 401 || status === 403 || status === 404) return new LLMError('llm_misconfigured', `HTTP ${status}`, { status })
-  return new LLMError('llm_bad_response', `HTTP ${status} ${String(bodyText).slice(0, 120).replace(/\s+/g, ' ')}`, { status })
+  if (status === 429) return new LLMError('llm_rate_limited', `HTTP 429`, { status, retryAfterMs, retryable: true, detail })
+  if (status === 408 || status === 504) return new LLMError('llm_timeout', `HTTP ${status}`, { status, retryable: true, detail })
+  if (status >= 500 || status === 529) return new LLMError('llm_unavailable', `HTTP ${status}`, { status, retryAfterMs, retryable: true, detail })
+  if (status === 401 || status === 403 || status === 404) return new LLMError('llm_misconfigured', `HTTP ${status}`, { status, detail })
+  return new LLMError('llm_bad_response', `HTTP ${status} ${String(bodyText).slice(0, 120).replace(/\s+/g, ' ')}`, { status, detail })
 }
 
 async function* sse(res, idleMs, signal) {
@@ -81,9 +96,9 @@ function deltaOf(llm, data) {
   if (Array.isArray(j)) j = j[0] ?? {} // some providers wrap a streamed error in an array
   if (j.error) {
     const code = Number(j.error.code ?? j.error.status), word = String(j.error.status ?? j.error.type ?? '')
-    if (code === 429 || /RESOURCE_EXHAUSTED|rate_limit/i.test(word)) throw new LLMError('llm_rate_limited', 'HTTP 429 (in stream)', { status: 429, retryable: true })
-    if (code >= 500 || /UNAVAILABLE|INTERNAL|overloaded/i.test(word)) throw new LLMError('llm_unavailable', `HTTP ${code || 503} (in stream)`, { status: code || 503, retryable: true })
-    throw new LLMError('llm_bad_response', `stream error ${code || word} ${String(j.error.message ?? '').slice(0, 120).replace(/\s+/g, ' ')}`)
+    if (code === 429 || /RESOURCE_EXHAUSTED|rate_limit/i.test(word)) throw new LLMError('llm_rate_limited', 'HTTP 429 (in stream)', { status: 429, retryable: true, detail: 'stream_429' })
+    if (code >= 500 || /UNAVAILABLE|INTERNAL|overloaded/i.test(word)) throw new LLMError('llm_unavailable', `HTTP ${code || 503} (in stream)`, { status: code || 503, retryable: true, detail: `stream_${code || 503}` })
+    throw new LLMError('llm_bad_response', `stream error ${code || word} ${String(j.error.message ?? '').slice(0, 120).replace(/\s+/g, ' ')}`, { detail: `stream_${safeToken(code || word) || 'error'}` })
   }
   const c = j.choices?.[0]
   const t = c?.delta?.content
@@ -126,7 +141,7 @@ export async function* streamCompletion(cfg, req, { fetchImpl = fetch, signal, s
       }
       // A completion that ended without a single character (provider hiccup, filtered or cut-off output) is not an answer:
       // nothing has been shown yet, so it is safe to ask again.
-      if (!started) throw new LLMError('llm_bad_response', `empty completion${finish ? ` (finish_reason=${finish})` : ''}`, { retryable: true })
+      if (!started) throw new LLMError('llm_bad_response', `empty completion${finish ? ` (finish_reason=${finish})` : ''}`, { retryable: true, detail: `empty_${safeToken(finish) || 'unknown'}` })
       return
     } catch (e) {
       if (signal?.aborted) throw e

@@ -153,12 +153,12 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
     if (signal?.aborted) return
     const code = e instanceof LLMError ? e.code : 'llm_unavailable'
     if (cfg.appEnv !== 'test') console.error(`[llm] ${code}: ${redact(e?.message)} (model ${cfg.llm.model})`) // the cause for the operator; the user sees only the safe message
-    emit('error', { code, message: llmUserMessage(code), conversationId: conv.id, userMessageId: userMsg.id })
+    emit('error', { code, message: llmUserMessage(code), detail: e instanceof LLMError ? e.detail : undefined, conversationId: conv.id, userMessageId: userMsg.id })
     return
   }
 
   let { text, json } = splitProposals(filter.raw)
-  if (!text.trim() && !json) { if (cfg.appEnv !== 'test') console.error(`[llm] llm_bad_response: answer had no visible text after removing proposals (model ${cfg.llm.model})`); emit('error', { code: 'llm_bad_response', message: llmUserMessage('llm_bad_response'), conversationId: conv.id, userMessageId: userMsg.id }); return }
+  if (!text.trim() && !json) { if (cfg.appEnv !== 'test') console.error(`[llm] llm_bad_response: answer had no visible text after removing proposals (model ${cfg.llm.model})`); emit('error', { code: 'llm_bad_response', message: llmUserMessage('llm_bad_response'), detail: 'no_visible_text', conversationId: conv.id, userMessageId: userMsg.id }); return }
   let leaked = false
   if (leakCheck(filter.raw, cfg)) { text = OFF_TOPIC; json = null; leaked = true }
   const checked = validateCitations(text, r.sources)
