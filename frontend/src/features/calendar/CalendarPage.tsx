@@ -455,7 +455,7 @@ function MonthGrid({ items, from, month, today, onOpen, onTip, onDay, onMore, on
           {names.map((n) => <div key={n} role="columnheader" className="px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-muted">{n}</div>)}
         </div>
         <div className="grid grid-cols-7">
-          {cells.map((d) => {
+          {Array.from({ length: Math.ceil(cells.length / 7) }, (_, w) => <div key={w} role="row" className="contents">{cells.slice(w * 7, w * 7 + 7).map((d) => {
             const day = items.filter((i) => i.date === d).sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startMin - b.startMin)
             const inMonth = d.startsWith(month)
             const shown = day.length > maxChips ? day.slice(0, maxChips - 1 || 1) : day
@@ -477,7 +477,7 @@ function MonthGrid({ items, from, month, today, onOpen, onTip, onDay, onMore, on
                 </div>
               </div>
             )
-          })}
+          })}</div>)}
         </div>
       </div>
     </div>

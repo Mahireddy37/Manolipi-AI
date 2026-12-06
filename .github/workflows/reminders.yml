@@ -1,0 +1,32 @@
+name: Reminder push worker
+# One worker pass every 5 minutes. GitHub's free scheduler has a 5-minute minimum and often runs late, so reminders can
+# arrive several minutes after their time; use a small always-on host with `npm run push:worker -- --loop` if you need
+# ~1-minute accuracy. Requires secrets DATABASE_URL, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT.
+# Reminders more than 24 h late are marked "missed" rather than delivered. Scheduled workflows are disabled by GitHub
+# after 60 days without repository activity.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: reminder-worker
+  cancel-in-progress: false
+jobs:
+  pass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: npm ci --omit=dev
+        working-directory: backend
+      - run: node scripts/push-worker.js
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}

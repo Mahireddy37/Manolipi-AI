@@ -19,18 +19,26 @@ function nthDate(startDate: string, repeat: RepeatRule, n: number): string {
     case 'monthly':
       return addMonthsClamped(startDate, n, Number(startDate.split('-')[2])) // clamps to month end
     case 'weekdays': {
-      let d = startDate
-      while (weekday(d) === 0 || weekday(d) === 6) d = addDays(d, 1)
-      let left = n
-      while (left > 0) {
-        d = addDays(d, 1)
-        if (weekday(d) !== 0 && weekday(d) !== 6) left--
-      }
-      return d
+      // O(1): first weekday on/after the start, then step n weekdays (5 per week).
+      let d0 = startDate
+      while (weekday(d0) === 0 || weekday(d0) === 6) d0 = addDays(d0, 1)
+      const off = weekday(d0) - 1 // Monday = 0 … Friday = 4
+      const p = off + n
+      return addDays(d0, Math.floor(p / 5) * 7 + (p % 5) - off)
     }
     default:
       return startDate
   }
+}
+
+/**
+ * Index to start scanning from: a safe UNDER-estimate of how many occurrences happened before `afterMs`, so a reminder
+ * created years ago does not scan (and format a date for) every occurrence since. Never skips a valid occurrence.
+ */
+function startIndex(date: string, repeat: RepeatRule, afterMs: number): number {
+  const days = (afterMs - Date.parse(`${date}T00:00:00Z`)) / 86_400_000
+  const est = repeat === 'daily' ? days - 2 : repeat === 'weekly' ? days / 7 - 2 : repeat === 'monthly' ? days / 31 - 2 : repeat === 'weekdays' ? (days * 5) / 7 - 3 : 0
+  return Math.max(0, Math.floor(est))
 }
 
 /** First occurrence strictly after `afterMs` (or the first occurrence at/after it when `inclusive`). */
@@ -41,7 +49,7 @@ export function nextOccurrenceMs(r: Schedulable, afterMs: number, inclusive = fa
     const ms = zonedToMs(date, time, r.timezone)
     return ok(ms) ? ms : null
   }
-  for (let n = 0; n < 4000; n++) {
+  for (let n = startIndex(date, r.repeat, afterMs), end = n + 4000; n < end; n++) {
     const ms = zonedToMs(nthDate(date, r.repeat, n), time, r.timezone)
     if (ok(ms)) return ms
   }
@@ -56,7 +64,7 @@ export function occurrencesInRange(r: Schedulable, fromMs: number, toMs: number,
     const ms = zonedToMs(date, time, r.timezone)
     return ms >= fromMs && ms < toMs ? [ms] : []
   }
-  for (let n = 0; n < 4000 && out.length < limit; n++) {
+  for (let n = startIndex(date, r.repeat, fromMs), end = n + 4000; n < end && out.length < limit; n++) {
     const ms = zonedToMs(nthDate(date, r.repeat, n), time, r.timezone)
     if (ms >= toMs) break
     if (ms >= fromMs) out.push(ms)

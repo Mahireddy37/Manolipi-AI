@@ -146,7 +146,7 @@ export function DashboardPage() {
 
       <div className="grid gap-8 lg:grid-cols-2">
         <Panel title="Today's agenda" icon={<CalendarDays size={16} aria-hidden="true" />}>
-          {agenda.length === 0 ? <EmptyState compact icon={<CalendarDays size={22} />} message="Nothing scheduled today." /> : (
+          {agenda.length === 0 ? <EmptyState compact icon={<CalendarDays size={22} />} message="No activities scheduled yet." /> : (
             <ul className="divide-y divide-line">
               {agenda.map((it) => (
                 <Row key={it.key} icon={it.kind === 'event' ? <CalendarDays size={15} /> : it.kind === 'task' ? <CheckSquare size={15} /> : <Bell size={15} />}
@@ -196,7 +196,6 @@ export function DashboardPage() {
               <input id="dash-ai" name="q" placeholder="What is due today?" disabled={!ws.settings.aiEnabled} className="h-9 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2.5 text-sm placeholder:text-faint" />
               <Button type="submit" variant="primary" disabled={!ws.settings.aiEnabled}>Ask</Button>
             </form>
-            <p className="text-xs text-muted">Demo AI — simulated responses.</p>
           </div>
         </Panel>
       </div>

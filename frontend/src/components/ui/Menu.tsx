@@ -48,7 +48,7 @@ export function Menu({ trigger, label, items, align = 'right', text }: { trigger
       <button
         ref={btn}
         type="button"
-        aria-label={label}
+        aria-label={text ? undefined : label} // text triggers are named by their visible text (WCAG 2.5.3 label in name)
         title={label}
         aria-haspopup="menu"
         aria-expanded={open}

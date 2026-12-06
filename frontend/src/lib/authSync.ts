@@ -1,4 +1,5 @@
 import type { User } from '@supabase/supabase-js'
+import { disablePush } from './push'
 import { supabase } from './supabase'
 import { getSession, setSession, switchWorkspaceOwner } from '../data/store'
 import { clearRecentSelection } from './assistantContext'
@@ -35,6 +36,7 @@ export function startAuthSync(): () => void {
 }
 
 export async function signOut() {
+  await disablePush() // before the session ends (RLS needs it): this device must stop receiving this account's reminders
   if (supabase) await supabase.auth.signOut({ scope: 'local' }) // this tab/device only; other devices stay signed in
   setSession(null)
   switchWorkspaceOwner(null)

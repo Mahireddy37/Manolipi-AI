@@ -1,13 +1,16 @@
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { BellOff, Inbox } from 'lucide-react'
 import { Page } from '../../components/layout/Page'
 import { Button } from '../../components/ui/Button'
 import { Badge, Banner, EmptyState, PageHeader } from '../../components/ui/Display'
+import { Dialog } from '../../components/ui/Dialog'
 import { Menu } from '../../components/ui/Menu'
 import { useWorkspace } from '../../data/hooks'
 import { clearDismissedNotifications, dismissNotification, markAllNotificationsSeen, markNotificationSeen, snoozeNotification } from '../../data/repository'
+import { REPEAT_LABEL } from '../../data/schedule'
 import { formatInstant, relativeTime } from '../../data/time'
-import type { AppNotification } from '../../data/types'
+import type { AppNotification, WorkspaceState } from '../../data/types'
 
 const DELIVERY: Record<AppNotification['delivery'], string> = {
   simulated_in_app: 'Delivery: simulated in-app',
@@ -15,8 +18,48 @@ const DELIVERY: Record<AppNotification['delivery'], string> = {
   local_test: 'Local test',
 }
 
+const KIND: Record<AppNotification['kind'], string> = { reminder: 'Reminder', test: 'Local test', system: 'System' }
+const STATE: Record<AppNotification['state'], string> = { delivered: 'Delivered', snoozed: 'Snoozed', dismissed: 'Dismissed' }
+
+/** Full details of one notification, shown in place (no navigation). Reads the live record so changes appear immediately. */
+function NotificationModal({ n, ws, onClose }: { n: AppNotification | null; ws: WorkspaceState; onClose: () => void }) {
+  const tz = ws.profile.timezone
+  const row = (label: string, value: ReactNode) => (
+    <div className="grid grid-cols-[7rem_1fr] gap-2 py-1.5 text-sm"><dt className="text-muted">{label}</dt><dd className="min-w-0 break-words">{value}</dd></div>
+  )
+  const reminder = n?.reminderId ? ws.reminders.find((r) => r.id === n.reminderId) : undefined
+  const about = reminder
+    ? (reminder.taskId && ws.tasks.find((t) => t.id === reminder.taskId) && `Task: ${ws.tasks.find((t) => t.id === reminder.taskId)!.title}`)
+      || (reminder.noteId && ws.notes.find((x) => x.id === reminder.noteId) && `Note: ${ws.notes.find((x) => x.id === reminder.noteId)!.title || 'Untitled'}`)
+      || (reminder.eventId && ws.events.find((e) => e.id === reminder.eventId) && `Event: ${ws.events.find((e) => e.id === reminder.eventId)!.title}`)
+      || null
+    : null
+  return (
+    <Dialog open={!!n} onClose={onClose} width="sm" title={n?.title || 'Notification'} footer={n && <Button onClick={onClose}>Close</Button>}>
+      {n && (
+        <dl className="divide-y divide-line/60">
+          {row('Message', n.body || '—')}
+          {row('Date', formatInstant(n.firedAt, tz))}
+          {row('Type', <Badge tone={n.kind === 'test' ? 'blush' : 'neutral'}>{KIND[n.kind]}</Badge>)}
+          {row('Status', <span className="flex flex-wrap gap-1.5"><Badge tone="neutral">{STATE[n.state]}</Badge><Badge tone={n.seenAt ? 'green' : 'amber'}>{n.seenAt ? 'Seen' : 'Not seen'}</Badge></span>)}
+          {row('Delivery', DELIVERY[n.delivery].replace(/^Delivery: /, ''))}
+          {n.seenAt && row('Seen at', formatInstant(n.seenAt, tz))}
+          {n.state === 'snoozed' && n.snoozeUntil && row('Snoozed until', formatInstant(n.snoozeUntil, tz))}
+          {n.occurrenceAt && row('Scheduled for', formatInstant(n.occurrenceAt, tz))}
+          {n.snoozeParentId && row('Origin', 'Created by snoozing an earlier notification')}
+          {reminder && row('Reminder', `${reminder.title} · ${REPEAT_LABEL[reminder.repeat]}${reminder.enabled ? '' : ' · paused'}`)}
+          {about && row('Related to', about)}
+        </dl>
+      )}
+    </Dialog>
+  )
+}
+
 export function NotificationsPage() {
   const ws = useWorkspace()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const opened = openId ? ws.notifications.find((x) => x.id === openId) ?? null : null
+  const open = (n: AppNotification) => { setOpenId(n.id); if (!n.seenAt) markNotificationSeen(n.id) }
   const tz = ws.profile.timezone
   const active = ws.notifications.filter((n) => n.state !== 'dismissed')
   const snoozedCount = active.filter((n) => n.state === 'snoozed').length
@@ -39,8 +82,10 @@ export function NotificationsPage() {
             <li key={n.id} className={`flex items-start gap-3 px-4 py-3 ${n.seenAt ? '' : 'bg-blush/50'}`}>
               <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.seenAt ? 'bg-transparent' : 'bg-primary'}`} />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{n.title} {!n.seenAt && <span className="sr-only">(unseen)</span>}</p>
-                <p className="text-sm text-muted">{n.body}</p>
+                <button type="button" onClick={() => open(n)} aria-haspopup="dialog" className="block w-full rounded text-left hover:underline">
+                  <span className="block text-sm font-medium">{n.title} {!n.seenAt && <span className="sr-only">(unseen)</span>}</span>
+                  <span className="block text-sm font-normal text-muted">{n.body}</span>
+                </button>
                 <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                   <span>{formatInstant(n.firedAt, tz)} ({relativeTime(n.firedAt)})</span>
                   <Badge tone={n.kind === 'test' ? 'blush' : 'neutral'}>{DELIVERY[n.delivery]}</Badge>
@@ -49,10 +94,9 @@ export function NotificationsPage() {
                   {n.snoozeParentId && <Badge>From snooze</Badge>}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {n.link && <Link to={n.link} onClick={() => markNotificationSeen(n.id)} className="inline-flex h-8 items-center rounded-md border border-line-strong px-2.5 text-sm hover:bg-hover">Open</Link>}
                   {!n.seenAt && <Button size="sm" onClick={() => markNotificationSeen(n.id)}>Mark seen</Button>}
                   {n.state === 'delivered' && (
-                    <Menu text align="left" label={`Snooze ${n.title}`} trigger={<span className="flex items-center gap-1 px-2 text-sm"><BellOff size={14} />Snooze</span>} items={[
+                    <Menu text align="left" label={`Snooze ${n.title}`} trigger={<span className="flex items-center gap-1 px-2 text-sm"><BellOff size={14} />Snooze<span className="sr-only"> {n.title}</span></span>} items={[
                       { label: '10 minutes', onSelect: () => snoozeNotification(n.id, 10) },
                       { label: '1 hour', onSelect: () => snoozeNotification(n.id, 60) },
                       { label: 'Tomorrow (24 h)', onSelect: () => snoozeNotification(n.id, 1440) },
@@ -65,6 +109,7 @@ export function NotificationsPage() {
           ))}
         </ul>
       )}
+      <NotificationModal n={opened} ws={ws} onClose={() => setOpenId(null)} />
       {snoozedCount > 0 && <p className="mt-3 text-xs text-muted">Snoozing creates a new linked occurrence later; the reminder's base schedule does not move.</p>}
     </Page>
   )

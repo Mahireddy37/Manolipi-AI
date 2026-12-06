@@ -2,7 +2,7 @@
 // hooks.ts and mutates it through repository.ts, so a FastAPI client can replace this module later.
 import type { Session, WorkspaceState } from './types'
 import './../lib/tabSession' // clears sign-in records of a restored tab before they are read below
-import { createSeedState } from './seed'
+import { createEmptyState } from './emptyState'
 
 const BASE_KEY = 'mindflow.workspace.v1'
 const SESSION_KEY = 'mindflow.session.v1'
@@ -28,15 +28,9 @@ function load(): WorkspaceState {
       if (parsed && parsed.version === 1 && Array.isArray(parsed.notes)) return parsed
     }
   } catch {
-    /* corrupted or unavailable storage: fall back to the seed */
+    /* corrupted or unavailable storage: start from an empty workspace */
   }
-  const seed = createSeedState()
-  try {
-    localStorage.setItem(KEY, JSON.stringify(seed))
-  } catch {
-    /* ignore */
-  }
-  return seed
+  return createEmptyState() // not persisted until the user creates something or their rows are loaded
 }
 
 function emit() {
@@ -65,8 +59,32 @@ export function subscribe(l: () => void): () => void {
 }
 
 /** Apply an immutable update and persist it. Returns false if the browser refused to store it. */
+const recordIds = (st: WorkspaceState) => [...st.folders, ...st.notes, ...st.tasks, ...st.events, ...st.reminders].map((x) => x.id)
+
+// Ids the user deleted here that the database may still hold. They stop a slow or reloaded pull from bringing the row back,
+// and are cleared once the deletion reached the database. Kept next to the workspace copy: wipe the copy and they go too.
+const tombKey = () => `${KEY}:deleted`
+export function getTombstones(): string[] {
+  try { return JSON.parse(localStorage.getItem(tombKey()) ?? '[]') as string[] } catch { return [] }
+}
+export function clearTombstones(done: string[]): void {
+  try {
+    const gone = new Set(done)
+    const left = getTombstones().filter((id) => !gone.has(id))
+    if (left.length) localStorage.setItem(tombKey(), JSON.stringify(left)); else localStorage.removeItem(tombKey())
+  } catch { /* storage unavailable */ }
+}
+function recordDeletions(before: WorkspaceState, after: WorkspaceState) {
+  const now = new Set(recordIds(after))
+  const removed = recordIds(before).filter((id) => !now.has(id))
+  if (!removed.length) return
+  try { localStorage.setItem(tombKey(), JSON.stringify([...new Set([...getTombstones(), ...removed])])) } catch { /* storage unavailable */ }
+}
+
 export function mutate(fn: (s: WorkspaceState) => WorkspaceState): boolean {
+  const prev = state
   state = fn(state)
+  recordDeletions(prev, state)
   persist()
   emit()
   return persistStatus === 'ok'
@@ -98,10 +116,6 @@ export function switchWorkspaceOwner(userId: string | null): void {
   KEY = next
   state = load()
   emit()
-}
-
-export function resetToSeed(): void {
-  replaceState(createSeedState())
 }
 
 // Keep several tabs in sync.

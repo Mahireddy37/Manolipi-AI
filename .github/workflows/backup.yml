@@ -1,0 +1,32 @@
+name: Scheduled encrypted backup
+# Needs repository secrets DATABASE_URL (read access) and BACKUP_PASSPHRASE (>= 12 chars). Without them the job fails
+# loudly instead of silently skipping. The artifact is AES-256-GCM encrypted, kept 14 days, and visible only to people
+# with repository access. Keep a copy of the passphrase elsewhere: without it a backup cannot be restored.
+on:
+  schedule:
+    - cron: '17 21 * * *' # 02:47 IST daily (GitHub may delay scheduled runs by several minutes)
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: npm ci
+        working-directory: backend
+      - run: node scripts/backup.js
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          BACKUP_DIR: ${{ runner.temp }}/mf-backup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mindflow-backup
+          path: ${{ runner.temp }}/mf-backup/*.mfbak
+          retention-days: 14
+          if-no-files-found: error

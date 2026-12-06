@@ -5,6 +5,7 @@ import { HttpError } from '../src/auth.js'
 import { loadConfig } from '../src/config.js'
 import { safeWords } from '../src/db.js'
 import { makeApp } from '../src/server.js'
+import { UNDERSTAND_SYSTEM } from '../src/semantic.js'
 
 let n = 0
 export const uid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`
@@ -53,6 +54,8 @@ export class FakeDb {
   }
   async holidaysSearch(words, from, to) { const w = safeWords(words); return w.length ? this.s.holidays.filter((h) => h.holiday_date >= from && h.holiday_date < to && has(h.name, w)) : [] }
   async notesSince(ws, since, limit) { return this.live(ws).filter((n) => n.updated_at >= since).slice(0, limit) }
+  async vocabulary(ws) { return [...this.live(ws), ...this.s.tasks.filter((t) => t.workspace_id === ws), ...this.s.events.filter((e) => e.workspace_id === ws), ...this.s.reminders.filter((r) => r.workspace_id === ws)].map((x) => x.title) }
+  async remindersSearch(ws, words) { const w = safeWords(words); return w.length ? this.s.reminders.filter((r) => r.workspace_id === ws && has(r.title, w)) : [] }
   async reminders(ws) { return this.s.reminders.filter((r) => r.workspace_id === ws && r.enabled) }
   async listConversations() { return this.s.convs.filter((c) => c.user_id === this.userId) }
   async getConversation(id) { return this.s.convs.find((c) => c.id === id && c.user_id === this.userId) ?? null }
@@ -85,9 +88,15 @@ export const testConfig = (over = {}) => {
 }
 
 /** Boots the real HTTP server with fakes. `llm(request)` returns the full text the "model" answers (or throws). */
-export async function boot({ store, llm, cfg = testConfig(), authOverride } = {}) {
-  const calls = []
+export async function boot({ store, llm, cfg = testConfig(), authOverride, understand = () => '' } = {}) {
+  const calls = [], ucalls = []
   const streamLLM = async function* (_c, req) {
+    if (req.system === UNDERSTAND_SYSTEM) { // the query-rewriting call is recorded separately so answer-call assertions stay exact
+      ucalls.push(req)
+      const u = await understand(req)
+      if (u) yield u
+      return
+    }
     calls.push(req)
     const out = await llm(req, calls.length)
     for (let i = 0; i < out.length; i += 7) yield out.slice(i, i + 7)
@@ -118,7 +127,7 @@ export async function boot({ store, llm, cfg = testConfig(), authOverride } = {}
     }
     return { status: res.status, events, done: events.find((e) => e.event === 'done')?.data, error: events.find((e) => e.event === 'error')?.data, text: events.filter((e) => e.event === 'delta').map((e) => e.data.text).join('') }
   }
-  return { api, chat, calls, store, app, close: () => { app.close(); server.close(); server.closeAllConnections?.() } }
+  return { api, chat, calls, ucalls, store, app, close: () => { app.close(); server.close(); server.closeAllConnections?.() } }
 }
 
 export function seed(store, user) {

@@ -121,7 +121,7 @@ export function NotesPage() {
           </ul>
           <section aria-label="Folders">
             <h2 className="px-2.5 pb-1 text-xs font-medium text-muted">Folders</h2>
-            {flat.length === 0 && <p className="px-2.5 text-xs text-muted">No folders yet.</p>}
+            {flat.length === 0 && <p className="px-2.5 text-xs text-muted">Create your first folder.</p>}
             <ul>
               {flat.map((f) => {
                 const full = ws.folders.find((x) => x.id === f.id)!
@@ -165,7 +165,7 @@ export function NotesPage() {
           </div>
           {filter === 'trash' && <p className="mb-2 px-1 text-xs text-muted">Notes stay in the trash until you delete them permanently (the DPR proposes a 30-day recovery window).</p>}
           {notes.length === 0 ? (
-            <div className="rounded-xl border border-line"><EmptyState icon={<FileText size={24} />} message={filter === 'trash' ? 'Trash is empty.' : 'No notes here yet.'} action={filter !== 'trash' && filter !== 'archived' ? <Button variant="primary" onClick={newNote}>New note</Button> : undefined} /></div>
+            <div className="rounded-xl border border-line"><EmptyState icon={<FileText size={24} />} message={filter === 'trash' ? 'Trash is empty.' : 'Create your first note.'} action={filter !== 'trash' && filter !== 'archived' ? <Button variant="primary" onClick={newNote}>New note</Button> : undefined} /></div>
           ) : (
             <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
               {notes.map((n) => {

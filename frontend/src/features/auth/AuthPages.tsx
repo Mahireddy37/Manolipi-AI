@@ -5,8 +5,6 @@ import { Button } from '../../components/ui/Button'
 import { Field, Input, PasswordInput } from '../../components/ui/Form'
 import { Banner } from '../../components/ui/Display'
 import { useSession } from '../../data/hooks'
-import { setSession } from '../../data/store'
-import { updateProfile } from '../../data/repository'
 import { supabase, authConfigured, initialLinkError, initialLinkHadToken, linkErrorMessage } from '../../lib/supabase'
 import { resendConfirmation, signOut, isNotConfirmed, NOT_CONFIRMED_MSG } from '../../lib/authSync'
 
@@ -18,7 +16,7 @@ function AuthFrame({ title, subtitle, children }: { title: string; subtitle: str
         <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
           <h1 className="text-xl font-semibold">{title}</h1>
           <p className="mb-4 mt-1 text-sm text-muted">{subtitle}</p>
-          {!authConfigured && <div className="mb-4"><Banner>Demo mode: Supabase is not configured (set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in frontend/.env). No real account is created and passwords are never checked.</Banner></div>}
+          {!authConfigured && <div className="mb-4"><Banner>Supabase is not configured (set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in frontend/.env). Accounts cannot be created or signed in until it is.</Banner></div>}
           {children}
         </div>
       </div>
@@ -82,24 +80,18 @@ export function LoginPage() {
   const linkMsg = linkErrorMessage(nav?.linkError ?? initialLinkError)
   if (session) return <Navigate to={from} replace />
 
-  const start = (e: string, name: string) => {
-    setSession({ email: e, name, demo: true, startedAt: new Date().toISOString() })
-    updateProfile({ email: e, name })
-    navigate(from, { replace: true })
-  }
   const submit = async (ev: FormEvent) => {
     ev.preventDefault()
     const next: typeof errors = {}
     if (!emailOk(email)) next.email = 'Enter a valid email address.'
-    if (!password) next.password = authConfigured ? 'Enter your password.' : 'Enter any password (demo mode does not check it).'
+    if (!password) next.password = authConfigured ? 'Enter your password.' : 'Enter your password.'
     setErrors(next)
     setAuthError('')
     setUnconfirmed(false)
     if (Object.keys(next).length) return
     if (!supabase) {
-      start(email, email.split('@')[0])
       setPassword('')
-      return
+      return setAuthError('Sign-in is unavailable: Supabase is not configured.')
     }
     setBusy(true)
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
@@ -121,8 +113,7 @@ export function LoginPage() {
         <Field label="Password" error={errors.password}>{(id) => <PasswordInput id={id} autoComplete={verified ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={!!errors.password} />}</Field>
         {authError && <p role="alert" className="text-sm text-danger">{authError}</p>}
         {unconfirmed && <ResendButton email={email} />}
-        <Button type="submit" variant="primary" className="w-full" disabled={busy}>{authConfigured ? (busy ? 'Signing in…' : 'Sign in') : 'Sign in (demo)'}</Button>
-        {!authConfigured && <Button className="w-full" onClick={() => start('demo@mindflow.local', 'Demo User')}>Continue with demo account</Button>}
+        <Button type="submit" variant="primary" className="w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
       </form>
       <div className="mt-4 flex justify-between text-sm">
         <Link to="/reset-password" className="text-primary hover:underline">Forgot password?</Link>
@@ -154,11 +145,8 @@ export function RegisterPage() {
     setErrors(next)
     if (Object.keys(next).length) return
     if (!supabase) {
-      setSession({ email, name: name.trim(), demo: true, startedAt: new Date().toISOString() })
-      updateProfile({ email, name: name.trim() })
       setPassword('')
-      navigate('/', { replace: true })
-      return
+      return setAuthError('Registration is unavailable: Supabase is not configured.')
     }
     setBusy(true)
     const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: { name: name.trim() }, emailRedirectTo: window.location.origin + '/auth/confirm' } })
@@ -171,7 +159,7 @@ export function RegisterPage() {
   }
 
   return (
-    <AuthFrame title="Create your account" subtitle={authConfigured ? 'Create your MindFlow AI account.' : 'Set up a demo workspace in this browser.'}>
+    <AuthFrame title="Create your account" subtitle={'Create your MindFlow AI account.'}>
       {notice ? (
         <div role="status" className="space-y-3 text-sm">
           <p className="font-medium">{notice}</p>
@@ -183,10 +171,10 @@ export function RegisterPage() {
       <form onSubmit={submit} className="space-y-3" noValidate>
         <Field label="Name" error={errors.name}>{(id) => <Input id={id} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />}</Field>
         <Field label="Email" error={errors.email}>{(id) => <Input id={id} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
-        <Field label="Password" error={errors.password} hint={authConfigured ? 'At least 8 characters.' : 'Demo only — validated for length, then discarded.'}>{(id) => <PasswordInput id={id} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+        <Field label="Password" error={errors.password} hint={'At least 8 characters.'}>{(id) => <PasswordInput id={id} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
         {authError && <p role="alert" className="text-sm text-danger">{authError}</p>}
         {authError && authConfigured && emailOk(email) && <ResendButton email={email} />}
-        <Button type="submit" variant="primary" className="w-full" disabled={busy}>{authConfigured ? (busy ? 'Creating…' : 'Create account') : 'Register (demo)'}</Button>
+        <Button type="submit" variant="primary" className="w-full" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</Button>
       </form>
       )}
       <p className="mt-4 text-sm">Already registered? <Link to="/login" className="text-primary hover:underline">Sign in</Link></p>
@@ -239,23 +227,22 @@ export function ResetPasswordPage() {
     ev.preventDefault()
     if (!emailOk(email)) return setError('Enter a valid email address.')
     setError('')
-    if (supabase) {
-      const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/update-password` })
-      if (err) return setError(err.message)
-    }
+    if (!supabase) return setError('Password reset is unavailable: Supabase is not configured.')
+    const { error: err } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/update-password` })
+    if (err) return setError(err.message)
     setSent(true)
   }
   return (
-    <AuthFrame title="Reset password" subtitle="We'll show you what would happen in the real product.">
+    <AuthFrame title="Reset password" subtitle="We'll email you a link to choose a new password.">
       {sent ? (
         <div role="status" className="space-y-3 text-sm">
-          <p>{authConfigured ? <>If an account exists for <strong>{email}</strong>, a reset link has been sent.</> : <>Demo mode: no email was sent. In production, a reset link would be sent to <strong>{email}</strong>.</>}</p>
+          <p>If an account exists for <strong>{email}</strong>, a reset link has been sent.</p>
           <Link to="/login" className="text-primary hover:underline">Back to sign in</Link>
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-3" noValidate>
           <Field label="Email" error={error}>{(id) => <Input id={id} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
-          <Button type="submit" variant="primary" className="w-full">{authConfigured ? 'Send reset link' : 'Send reset link (demo)'}</Button>
+          <Button type="submit" variant="primary" className="w-full">Send reset link</Button>
           <Link to="/login" className="block text-center text-sm text-primary hover:underline">Back to sign in</Link>
         </form>
       )}
@@ -346,6 +333,6 @@ export function UpdatePasswordPage() {
 export function RequireAuth({ children }: { children: ReactNode }) {
   const session = useSession()
   const loc = useLocation()
-  if (!session || (authConfigured && session.demo)) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
+  if (!session || session.demo) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
   return <>{children}</>
 }

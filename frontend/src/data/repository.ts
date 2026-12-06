@@ -1,6 +1,6 @@
 // Data access layer. Every write in the app goes through here. When the FastAPI backend arrives
 // (DPR Ch.10) these functions become async HTTP calls with the same signatures and return shapes.
-import { mutate, getState, replaceState, resetToSeed } from './store'
+import { mutate, getState, replaceState } from './store'
 import { EMPTY_DOC, plainTextOf } from './editorDoc'
 import { computeNextFire, nextOccurrenceMs } from './schedule'
 import { descendantFolderIds, taskLink, noteLink } from './selectors'
@@ -291,7 +291,6 @@ export function adoptCreatedRecord(kind: 'task' | 'reminder', row: Record<string
 export const updateProfile = (patch: Partial<Profile>) => mutate((s) => ({ ...s, profile: { ...s.profile, ...patch } }))
 export const updateSettings = (patch: Partial<Settings>) => mutate((s) => ({ ...s, settings: { ...s.settings, ...patch } }))
 export const importWorkspace = (next: WorkspaceState) => replaceState(next)
-export const resetDemoData = () => resetToSeed()
 export function deleteAllWorkspaceData(): void {
   const s = getState()
   replaceState({ ...s, folders: [], notes: [], tasks: [], events: [], reminders: [], notifications: [], chat: [] })

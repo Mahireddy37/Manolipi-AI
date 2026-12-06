@@ -28,6 +28,7 @@ export function loadConfig(env = process.env) {
     missing,
     appEnv: env.APP_ENV || 'development',
     port: int(env.PORT, 8000, 1, 65535),
+    trustProxy: env.TRUST_PROXY === '1', // set only when exactly one reverse proxy sits in front (it appends the client IP to X-Forwarded-For)
     corsOrigins: (env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()).filter(Boolean),
     supabaseUrl,
     anonKey: env.SUPABASE_ANON_KEY || '',
@@ -48,6 +49,7 @@ export function loadConfig(env = process.env) {
       maxMessageChars: int(env.AI_MAX_MESSAGE_CHARS, 4000, 100, 20000),
       maxContextChars: int(env.AI_MAX_CONTEXT_CHARS, 14000, 2000, 60000),
       historyMessages: int(env.AI_HISTORY_MESSAGES, 8, 0, 30),
+      understand: int(env.AI_QUERY_UNDERSTANDING, 1, 0, 1), // 1 = rewrite the question (spelling, synonyms, follow-ups) with one short LLM call
     },
   }
 }

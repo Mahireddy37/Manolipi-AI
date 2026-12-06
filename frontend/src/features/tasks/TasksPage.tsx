@@ -19,7 +19,7 @@ const VIEWS: { key: TaskView; label: string; empty: string }[] = [
   { key: 'overdue', label: 'Overdue', empty: 'No overdue tasks. Nice work.' },
   { key: 'completed', label: 'Completed', empty: 'No completed tasks yet.' },
   { key: 'board', label: 'Kanban', empty: '' },
-  { key: 'all', label: 'All', empty: 'No tasks yet. Create one to get started.' },
+  { key: 'all', label: 'All', empty: 'No tasks yet. Create a new task.' },
 ]
 
 export function TasksPage() {

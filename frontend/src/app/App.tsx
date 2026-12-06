@@ -1,19 +1,21 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Shell } from '../components/layout/Shell'
 import { ConfirmEmailPage, LoginPage, RegisterPage, RequireAuth, ResetPasswordPage, UpdatePasswordPage } from '../features/auth/AuthPages'
 import { DashboardPage } from '../features/dashboard/DashboardPage'
 import { NotesPage } from '../features/notes/NotesPage'
-import { NoteEditorPage } from '../features/notes/NoteEditorPage'
+const NoteEditorPage = lazy(() => import('../features/notes/NoteEditorPage').then((m) => ({ default: m.NoteEditorPage })))
 import { SearchPage } from '../features/search/SearchPage'
 import { TasksPage } from '../features/tasks/TasksPage'
-import { CalendarPage } from '../features/calendar/CalendarPage'
+const CalendarPage = lazy(() => import('../features/calendar/CalendarPage').then((m) => ({ default: m.CalendarPage })))
 import { RemindersPage } from '../features/reminders/RemindersPage'
 import { NotificationsPage } from '../features/notifications/NotificationsPage'
-import { AssistantPage } from '../features/assistant/AssistantPage'
-import { SettingsPage } from '../features/settings/SettingsPage'
+const AssistantPage = lazy(() => import('../features/assistant/AssistantPage').then((m) => ({ default: m.AssistantPage })))
+const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 export function App() {
   return (
+    <Suspense fallback={<p role="status" className="p-6 text-sm text-muted">Loading…</p>}>
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/auth/confirm" element={<ConfirmEmailPage />} />
@@ -35,5 +37,6 @@ export function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   )
 }

@@ -33,7 +33,7 @@ export function AssistantPage() {
   const [streamingId, setStreamingId] = useState<string | null>(null)
   const [error, setError] = useState<{ code: string; message: string; retry: string } | null>(null)
   const [includeDraft, setIncludeDraft] = useState(false)
-  const [useSelection, setUseSelection] = useState(true)
+  const [useSelection, setUseSelection] = useState(false)
   const [selection, setSelection] = useState<string | null>(getRecentSelection())
   const [showHistory, setShowHistory] = useState(false)
   const [panelOpen, setPanelOpen] = useState(() => { try { return localStorage.getItem('mindflow.assistant.panel') === '1' } catch { return false } })
@@ -215,7 +215,7 @@ export function AssistantPage() {
       {/* minimal header */}
       <header className="flex shrink-0 items-center gap-2 px-3 py-2 md:px-5" data-assistant-ui>
         <h1 className="flex shrink-0 items-center gap-1.5 text-sm font-semibold"><Sparkles size={15} className="text-primary" aria-hidden="true" />Minflow AI</h1>
-        <Menu label="Scope" text align="left" trigger={<span className="inline-flex items-center gap-1 px-1.5 text-xs">{scopeLabel}<ChevronDown size={12} aria-hidden="true" /></span>} items={[
+        <Menu label="Scope" text align="left" trigger={<span className="inline-flex items-center gap-1 px-1.5 text-xs"><span className="sr-only">Scope: </span>{scopeLabel}<ChevronDown size={12} aria-hidden="true" /></span>} items={[
           { label: 'Entire workspace', icon: check(scopeKey === 'workspace'), onSelect: () => setScopeKey('workspace') },
           { label: 'Selected note', icon: check(scopeKey === 'note'), onSelect: () => setScopeKey('note'), hidden: scopeNotes.length === 0 },
           { label: 'Tasks & calendar', icon: check(scopeKey === 'tasks'), onSelect: () => setScopeKey('tasks') },

@@ -3,10 +3,11 @@
 // key plus the signed-in session; RLS decides what is allowed. The browser store stays the source of truth for the UI.
 import { useSyncExternalStore } from 'react'
 import { blocksOf } from '../data/editorDoc'
-import { getSession, getState, subscribe } from '../data/store'
+import { clearTombstones, getSession, getState, getTombstones, subscribe } from '../data/store'
 import type { WorkspaceState } from '../data/types'
 import { setIdScope, toDbId } from './dbIds'
 import { supabase } from './supabase'
+import { hydrateWorkspace } from './workspacePull'
 
 export interface SyncStatus {
   state: 'off' | 'idle' | 'syncing' | 'ok' | 'error'
@@ -21,6 +22,15 @@ const setStatus = (s: SyncStatus) => {
   listeners.forEach((l) => l())
 }
 export const useSyncStatus = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => status, () => status)
+
+// The mirror may only write after this account's rows were loaded into the browser; otherwise an empty browser copy
+// would look like "the user deleted everything" and the delete step below would remove their database rows.
+export type Hydration = 'idle' | 'loading' | 'ready' | 'error'
+let hydration: Hydration = 'idle'
+const hydrationListeners = new Set<() => void>()
+const setHydration = (h: Hydration) => { hydration = h; hydrationListeners.forEach((l) => l()) }
+export const useHydration = () => useSyncExternalStore((l) => { hydrationListeners.add(l); return () => hydrationListeners.delete(l) }, () => hydration, () => hydration)
+let hydratedFor: string | null = null
 
 let workspaceId: string | null = null
 let userId: string | null = null
@@ -43,7 +53,7 @@ const str = (v: string, max: number) => v.slice(0, max)
 async function resolveWorkspace(): Promise<string> {
   const { data: u } = await supabase!.auth.getUser()
   if (!u.user) throw new Error('Not signed in')
-  if (userId !== u.user.id) { userId = u.user.id; workspaceId = null; hashes.clear() }
+  if (userId !== u.user.id) { userId = u.user.id; workspaceId = null; hashes.clear(); hydratedFor = null }
   if (workspaceId) return workspaceId
   const { data, error } = await supabase!.from('workspace_members').select('workspace_id').eq('user_id', u.user.id).limit(1)
   if (error || !data?.length) throw new Error(error?.message ?? 'No workspace found for this account')
@@ -61,8 +71,16 @@ function must(res: { error: { message: string } | null }, what: string) {
   if (res.error) throw new Error(`${what}: ${res.error.message}`)
 }
 
-async function sync(s: WorkspaceState): Promise<void> {
+async function sync(): Promise<void> {
   const ws = await resolveWorkspace()
+  if (hydratedFor !== userId) {
+    setHydration('loading')
+    try { await hydrateWorkspace(ws, userId!) } catch (e) { setHydration('error'); throw e }
+    hydratedFor = userId
+    setHydration('ready')
+  }
+  const s: WorkspaceState = getState()
+  const tombs = getTombstones()
   const db = supabase!
   const id = toDbId
   const noteIds = new Set(s.notes.map((n) => n.id))
@@ -86,7 +104,7 @@ async function sync(s: WorkspaceState): Promise<void> {
     const sig = JSON.stringify([s.profile, s.settings])
     if (hashes.get('profile') !== sig) {
       const tz = validTz(s.profile.timezone) ? s.profile.timezone : 'UTC'
-      must(await db.from('profiles').update({ display_name: str(s.profile.name, 120), timezone: tz }).eq('id', userId!), 'profile')
+      must(await db.from('profiles').update({ ...(s.profile.name.trim() ? { display_name: str(s.profile.name.trim(), 120) } : {}), timezone: tz }).eq('id', userId!), 'profile')
       must(await db.from('user_settings').update({ theme: s.settings.theme, large_text: s.settings.largeText, high_contrast: s.settings.highContrast, reduce_motion: s.settings.reduceMotion, ai_enabled: s.settings.aiEnabled, ai_cloud_consent: s.settings.aiCloudConsent, ai_minimal_context: s.settings.aiMinimalContext }).eq('user_id', userId!), 'settings')
       hashes.set('profile', sig)
     }
@@ -196,6 +214,7 @@ async function sync(s: WorkspaceState): Promise<void> {
   await del('tasks', await ids(s.tasks))
   await del('notes', await ids(s.notes))
   await del('folders', await ids(s.folders))
+  clearTombstones(tombs) // those deletions have reached the database
 }
 
 async function run(): Promise<boolean> {
@@ -204,7 +223,7 @@ async function run(): Promise<boolean> {
   running = withSyncLock(async () => {
     setStatus({ ...status, state: 'syncing' })
     try {
-      do { dirty = false; await sync(getState()) } while (dirty)
+      do { dirty = false; await sync() } while (dirty)
       setStatus({ state: 'ok', lastOkAt: Date.now() })
       return true
     } catch (e) {
@@ -231,7 +250,7 @@ export function startWorkspaceSync(): () => void {
   const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(() => void run(), 1500) }
   const unsub = subscribe(schedule)
   const { data } = supabase.auth.onAuthStateChange((_e, session) => {
-    if (!session) { workspaceId = null; userId = null; hashes.clear(); setStatus({ state: 'off' }) } else schedule()
+    if (!session) { workspaceId = null; userId = null; hydratedFor = null; hashes.clear(); setHydration('idle'); setStatus({ state: 'off' }) } else { schedule(); window.setTimeout(() => void run(), 250) }
   })
   schedule()
   return () => { unsub(); data.subscription.unsubscribe(); window.clearTimeout(timer) }

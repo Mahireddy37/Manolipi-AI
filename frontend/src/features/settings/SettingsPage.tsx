@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Download, Upload } from 'lucide-react'
 import { Page } from '../../components/layout/Page'
 import { Button } from '../../components/ui/Button'
@@ -7,9 +7,10 @@ import { ConfirmDialog } from '../../components/ui/Dialog'
 import { Field, Input, Select, Toggle } from '../../components/ui/Form'
 import { useToast } from '../../components/ui/Toast'
 import { useWorkspace } from '../../data/hooks'
-import { deleteAllWorkspaceData, deleteNotesPermanently, importWorkspace, resetDemoData, updateProfile, updateSettings } from '../../data/repository'
+import { deleteAllWorkspaceData, deleteNotesPermanently, importWorkspace, updateProfile, updateSettings } from '../../data/repository'
 import { download, noteToMarkdown, safeName, validateImport, workspaceToJson, workspaceToMarkdown, type ImportResult } from '../../data/exporters'
 import { allTimezones } from '../../data/time'
+import { disablePush, enablePush, pushState, type PushState } from '../../lib/push'
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -23,7 +24,7 @@ function Section({ title, description, children }: { title: string; description?
   )
 }
 
-type Pending = 'import' | 'trash' | 'all' | 'reset' | null
+type Pending = 'import' | 'trash' | 'all' | null
 
 export function SettingsPage() {
   const ws = useWorkspace()
@@ -39,6 +40,16 @@ export function SettingsPage() {
   const s = ws.settings
   const trash = ws.notes.filter((n) => n.deletedAt)
   const selected = ws.notes.find((n) => n.id === exportId)
+  const [push, setPush] = useState<PushState | 'busy'>('unconfigured')
+  useEffect(() => { void pushState().then(setPush) }, [])
+  const togglePush = async () => {
+    const was = push
+    setPush('busy')
+    try {
+      if (was === 'on') { await disablePush(); setPush('off'); toast('Background reminders turned off on this device') }
+      else { const r = await enablePush(); setPush(r); toast(r === 'on' ? 'Background reminders enabled on this device' : r === 'denied' ? 'Notifications are blocked in your browser settings' : 'Background reminders were not enabled') }
+    } catch { setPush(was); toast('Could not change background reminders. Try again.') }
+  }
   const notifPerm = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
 
   const onFile = async (f: File | undefined) => {
@@ -52,10 +63,10 @@ export function SettingsPage() {
     <Page>
       <PageHeader title="Settings" subtitle="Account, preferences, privacy and your data." />
       <div className="space-y-6">
-        <Section title="Profile" description="Demo account — stored only in this browser.">
+        <Section title="Profile" description="Your account details.">
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); updateProfile({ name: name.trim() || ws.profile.name, timezone }); toast('Profile saved') }}>
             <Field label="Name">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
-            <Field label="Email" hint="Read-only in demo mode">{(id) => <Input id={id} value={ws.profile.email} readOnly />}</Field>
+            <Field label="Email" hint="Managed by your sign-in">{(id) => <Input id={id} value={ws.profile.email} readOnly />}</Field>
             <div className="sm:col-span-2">
               <Field label="Time zone" hint="Used for “today”, overdue calculations and the calendar.">{(id) => <Select id={id} value={timezone} onChange={(e) => setTimezone(e.target.value)}>{(tzs.includes(timezone) ? tzs : [timezone, ...tzs]).map((z) => <option key={z}>{z}</option>)}</Select>}</Field>
             </div>
@@ -93,7 +104,12 @@ export function SettingsPage() {
           <div className="flex gap-2">
             <Button disabled={notifPerm !== 'default'} onClick={async () => { const r = await Notification.requestPermission(); toast(`Permission: ${r}`) }}>Request permission</Button>
           </div>
-          <Banner tone="blush">Real push delivery (FCM), devices and background alarms are a later backend phase.</Banner>
+          {push === 'unconfigured' || push === 'unsupported'
+            ? <Banner tone="blush">Real push delivery (FCM), devices and background alarms are a later backend phase.</Banner>
+            : <div className="flex flex-wrap items-center gap-2">
+                <Button disabled={push === 'busy' || push === 'denied'} onClick={togglePush}>{push === 'on' ? 'Turn off background reminders' : 'Enable background reminders'}</Button>
+                <span className="text-xs text-muted" role="status">{push === 'denied' ? 'Blocked in browser settings.' : push === 'on' ? 'On for this device.' : 'Off for this device.'}</span>
+              </div>}
         </Section>
 
         <Section title="Export & import" description="Your data stays yours. Markdown for notes, JSON for full backups.">
@@ -127,7 +143,6 @@ export function SettingsPage() {
         <Section title="Delete data" description="These actions cannot be undone.">
           <div className="flex flex-wrap gap-2">
             <Button disabled={trash.length === 0} onClick={() => setPending('trash')}>Empty trash ({trash.length})…</Button>
-            <Button onClick={() => setPending('reset')}>Reset demo data…</Button>
             <Button variant="danger" onClick={() => setPending('all')}>Delete all workspace data…</Button>
           </div>
         </Section>
@@ -135,7 +150,6 @@ export function SettingsPage() {
 
       <ConfirmDialog open={pending === 'import'} danger title="Replace workspace?" confirmLabel="Replace everything" message="All current notes, tasks, events and reminders will be replaced by the contents of the imported file. Export first if you want a backup." onCancel={() => setPending(null)} onConfirm={() => { if (imported?.ok) { importWorkspace(imported.state); toast('Workspace imported'); setImported(null) } setPending(null) }} />
       <ConfirmDialog open={pending === 'trash'} danger title="Delete trashed notes permanently?" confirmLabel={`Delete ${trash.length} note(s)`} message={<>{trash.length} note(s) will be removed for good. <strong>This cannot be undone.</strong></>} onCancel={() => setPending(null)} onConfirm={() => { deleteNotesPermanently(trash.map((n) => n.id)); setPending(null); toast('Trash emptied') }} />
-      <ConfirmDialog open={pending === 'reset'} danger title="Reset to demo data?" confirmLabel="Reset" message="Your notes, tasks, events and reminders are replaced with the original demo fixtures. This cannot be undone." onCancel={() => setPending(null)} onConfirm={() => { resetDemoData(); setPending(null); toast('Demo data restored') }} />
       <ConfirmDialog open={pending === 'all'} danger title="Delete all workspace data?" confirmLabel="Delete everything" message={<>Every note, folder, task, event, reminder and notification will be permanently deleted from this browser. <strong>This cannot be undone.</strong></>} onCancel={() => setPending(null)} onConfirm={() => { deleteAllWorkspaceData(); setPending(null); toast('Workspace emptied') }} />
     </Page>
   )

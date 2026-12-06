@@ -4,6 +4,7 @@ import { addDays, clockIn, iso, startOfDayMs, todayIn, weekdayIn } from './time.
 import { clean, oneLine } from './sanitize.js'
 import { pickGuide } from './knowledge.js'
 import { suggestSlots } from './slots.js'
+import { correctWord, editDistance, pickBlocks, rankItems, scoreRecord, vocabularyOf } from './semantic.js'
 
 const STOP = new Set(('a an the and or of to in on at is are was were be do does did what which who how when where why my me i you it this that for with about from by as can could should ' +
   'would tell show give any there their our your have has had not no please note notes task tasks find summarize summary list all get make create need want know see look ' +
@@ -38,7 +39,7 @@ export function detectIntent(q) {
     productivity,
     schedule,
     calendar: has(/calendar|event|meeting|appointment|schedule|agenda/),
-    reminders: has(/remind|alarm|recurring|repeat/),
+    reminders: has(/remind|remainder|alarm|recurring|repeat/), // "remainders" is a common misspelling of reminders
     holidays: has(/festival|holiday|gazetted|diwali|deepavali|\bholi\b|\beid\b|ramzan|christmas|dussehra|navratri|pongal|ugadi|onam|sankranti|ganesh|durga puja|raksha bandhan|janmashtami|mahashivratri/),
     tasks: has(/\btasks?\b|todo|to-do|checklist|pending|open items|backlog|priorit/),
     history: has(/earlier|previous|last time|before\b|discuss|conversation|talked|we said|you said|chat history|our chat/),
@@ -84,11 +85,21 @@ const taskLine = (t, nowMs) => {
 /**
  * @returns {{ text: string, sources: object[], facts: string[], notes: string[], intent: object }}
  */
-export async function retrieve({ db, ctx, question, scope, uiContext, conversationId, nowMs = Date.now(), budget = 14000 }) {
+export async function retrieve({ db, ctx, question, scope, uiContext, conversationId, understood = null, nowMs = Date.now(), budget = 14000 }) {
   const ws = ctx.workspaceId
   const tz = ctx.timezone
-  const intent = detectIntent(question)
-  const words = keywords(question)
+  // Semantic query understanding: the rewritten (standalone, spell-corrected) question plus synonyms from the LLM, and spelling
+  // correction against the user's own titles. Asked/corrected terms weigh more than synonyms when ranking.
+  const standalone = understood?.standalone ?? ''
+  const rewritten = standalone && standalone.toLowerCase() !== String(question).toLowerCase()
+  const intent = detectIntent(rewritten ? `${question} ${standalone}` : question)
+  const asked = [...new Set([...keywords(question), ...keywords(standalone)])]
+  const vocab = vocabularyOf((await db.vocabulary?.(ws)?.catch(() => [])) ?? [])
+  const llmTerms = understood?.terms ?? []
+  const primary = [...new Set([...asked, ...asked.flatMap((w) => correctWord(w, vocab)), ...llmTerms.filter((t) => asked.some((w) => editDistance(w, t, 2) <= 2))])]
+  const synonyms = llmTerms.filter((t) => !primary.includes(t))
+  const words = [...primary, ...synonyms].slice(0, 12)
+  const spec = [...primary.map((t) => ({ t, w: 3 })), ...synonyms.map((t) => ({ t, w: 1.5 }))]
   const b = new Builder(budget)
   const facts = []
   const notices = []
@@ -97,6 +108,7 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
   const noteScope = scope?.kind === 'note' && scope.noteId ? scope.noteId : null
   const tasksOnly = scope?.kind === 'tasks'
   facts.push(`Today is ${weekdayIn(tz, nowMs)}, ${today}; the current local time is ${clockIn(tz, nowMs)} (time zone ${tz}).`)
+  if (rewritten) facts.push(`The user's message, understood in context: "${standalone}".`)
   // A ready-made calendar so relative dates ("Friday", "next Monday") are looked up, never computed by the model.
   const cal = []
   for (let i = 1; i <= 14; i++) { const d = addDays(today, i); cal.push(`${weekdayIn(tz, dayStart(d) + 12 * 3600_000).slice(0, 3)} ${d}${i === 1 ? ' (tomorrow)' : ''}`) }
@@ -130,7 +142,7 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
         const since = intent.yesterday ? addDays(today, -1) : addDays(today, intent.periodRaw === 'month' ? -29 : intent.periodRaw === 'week' ? -6 : 0)
         found = (await db.notesSince(ws, iso(dayStart(since)), 8).catch(() => [])) ?? []
       }
-      const byWords = await db.searchNotes(ws, words, intent.compare ? 6 : 5)
+      const byWords = rankItems((await db.searchNotes(ws, words, 14)) ?? [], (n) => ({ title: n.title, body: n.plain_text }), spec, intent.compare ? 6 : 5)
       found = [...found, ...(byWords ?? []).filter((n) => !found.some((x) => x.id === n.id))]
       if (focus && !found.some((n) => n.id === focus.id)) found = [focus, ...found]
       if (!found.length && (intent.summarize || intent.structure) && !words.length) found = await db.recentNotes(ws, 4)
@@ -138,12 +150,11 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
     for (const n of found) { noteIds.push(n.id); noteMap.set(n.id, n) }
     const tagMap = noteIds.length ? await db.tagsForNotes(ws, noteIds) : {}
     const wantAll = new Set(focus && (intent.summarize || noteScope) ? [focus.id] : [])
-    const blocks = noteIds.length ? await db.noteBlocks(ws, noteIds, words.length ? words : null, 60) : []
+    const blocks = noteIds.length ? await db.noteBlocks(ws, noteIds, null, 400) : []
     const allBlocks = wantAll.size ? await db.noteBlocks(ws, [...wantAll], null, 60) : []
     for (const n of found) {
       const mine = (wantAll.has(n.id) ? allBlocks : blocks).filter((x) => x.note_id === n.id && x.text?.trim())
-      const lower = (s) => s.toLowerCase()
-      const ranked = wantAll.has(n.id) ? mine : [...mine].sort((a, c) => words.filter((w) => lower(c.text).includes(w)).length - words.filter((w) => lower(a.text).includes(w)).length).slice(0, 4)
+      const ranked = wantAll.has(n.id) ? mine : pickBlocks(mine, spec) // best-matching sentences plus the ones around them
       const head = `NOTE "${oneLine(n.title || 'Untitled', 120)}" (updated ${String(n.updated_at).slice(0, 10)}${tagMap[n.id]?.length ? `; tags: ${tagMap[n.id].map((t) => oneLine(t, 30)).join(', ')}` : ''})`
       if (!ranked.length) {
         const body = clean(n.plain_text || '', 600)
@@ -171,6 +182,7 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
 
   // ---- tasks ----
   const taskRows = new Map()
+  const taskHits = async (n) => rankItems((await db.tasksSearch(ws, words, 20)) ?? [], (t) => ({ title: t.title, body: t.description }), spec, n)
   const addTasks = (rows) => { for (const t of rows ?? []) if (!taskRows.has(t.id)) taskRows.set(t.id, t) }
   // ---- free time slots for pending tasks (computed here from the caller's own events and open tasks) ----
   if (intent.slots && !tasksOnly) {
@@ -199,7 +211,7 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
     if (intent.overdue || intent.schedule || intent.period === 'day' || intent.deadlines) addTasks(await db.tasksOverdue(ws, iso(nowMs), 20))
     if (intent.deadlines || intent.schedule || intent.period || intent.overdue) addTasks(await db.tasksDueBetween(ws, iso(dayStart(winStart)), iso(dayStart(winEnd)), 40))
     if (!intent.overdue && !intent.period && !intent.productivity) addTasks(await db.tasksOpen(ws, 25))
-    if (words.length) addTasks(await db.tasksSearch(ws, words, 10))
+    if (words.length) addTasks(await taskHits(10))
     if (intent.productivity) {
       const since = intent.yesterday ? addDays(today, -1) : addDays(today, intent.period === 'month' ? -29 : intent.period === 'week' ? -6 : 0)
       const [doneAll, created, overdue] = await Promise.all([db.tasksCompletedSince(ws, iso(dayStart(since)), 30), db.tasksCreatedSince(ws, iso(dayStart(since))), db.tasksOverdue(ws, iso(nowMs), 50)])
@@ -211,7 +223,10 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
     }
   } else if (words.length && wantsNotes) {
     // fall back to a cheap keyword lookup so "when is the API report due" style questions still work
-    if (!b.sources.some((s) => s.kind === 'note')) addTasks(await db.tasksSearch(ws, words, 8))
+    // When notes already answer the question, a task must match at least two asked terms to join them (no loose single-word matches).
+    const strong = (t) => scoreRecord({ title: t.title, body: t.description }, spec).primary >= Math.min(2, primary.length)
+    const hits = await taskHits(8)
+    addTasks(b.sources.some((s) => s.kind === 'note') ? hits.filter(strong) : hits)
   }
   if (taskRows.size) {
     b.section(taskHeading)
@@ -246,7 +261,7 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
   }
   // Keyword lookup so "when is my holiday" finds a matching event even if the question never says "calendar".
   if (words.length && !tasksOnly && !helpOnly && !intent.calendar && !intent.schedule && !intent.period) {
-    const found = (await db.eventsSearch?.(ws, words, 8)) ?? []
+    const found = rankItems((await db.eventsSearch?.(ws, words, 20)) ?? [], (e) => ({ title: e.title, body: e.description }), spec, 8)
     if (found.length) {
       b.section('CALENDAR EVENTS')
       for (const e of found) b.add('E', e.id, 'event', `EVENT "${oneLine(e.title, 120)}" | ${e.all_day ? 'all day' : `${e.start_time?.slice(0, 5)}–${e.end_time?.slice(0, 5)}`} | ${e.start_date}${e.end_date !== e.start_date ? ` to ${e.end_date}` : ''} (${e.timezone})`, e.description ? clean(e.description, 160) : '', { id: e.id, startDate: e.start_date, title: e.title, snippet: `${e.start_date}` })
@@ -279,6 +294,8 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
       }
     } else notices.push('No holiday or festival records were found for the coming year.')
   }
+  // Keyword lookup over reminder titles, so "delivery from myntra" finds a reminder called "Myntra delivery" even if the question never says "reminder".
+  const kwRems = words.length && !helpOnly && !tasksOnly ? rankItems((await db.remindersSearch?.(ws, words, 20)?.catch(() => [])) ?? [], (x) => ({ title: x.title, body: '' }), spec, 8) : []
   if (!helpOnly && (intent.reminders || intent.schedule || intent.period === 'day' || intent.proposeWrite)) {
     let rems = await db.reminders(ws, 25)
     if (intent.period && intent.period !== 'month') {
@@ -286,10 +303,17 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
       const to = addDays(from, intent.period === 'week' ? 7 : 1)
       rems = (rems ?? []).filter((r) => r.next_fire_at && Date.parse(r.next_fire_at) >= dayStart(from) && Date.parse(r.next_fire_at) < dayStart(to))
     }
+    const seen = new Set((rems ?? []).map((x) => x.id))
+    rems = [...kwRems.filter((x) => !seen.has(x.id)), ...(rems ?? [])]
     if (rems?.length) {
       b.section('REMINDERS')
       for (const r of rems) b.add('R', r.id, 'reminder', `REMINDER "${oneLine(r.title, 120)}" | next: ${r.next_fire_at ? r.next_fire_at.slice(0, 16).replace('T', ' ') + ' UTC' : 'none'} | local schedule: ${String(r.schedule_local).replace('T', ' ').slice(0, 16)} (${r.timezone}) | repeat: ${r.repeat}`, '', { id: r.id, title: r.title, snippet: `repeats ${r.repeat}` })
     }
+  }
+
+  if (!(!helpOnly && (intent.reminders || intent.schedule || intent.period === 'day' || intent.proposeWrite)) && kwRems.length) {
+    b.section('REMINDERS')
+    for (const r of kwRems) b.add('R', r.id, 'reminder', `REMINDER "${oneLine(r.title, 120)}" | next: ${r.next_fire_at ? r.next_fire_at.slice(0, 16).replace('T', ' ') + ' UTC' : 'none'} | local schedule: ${String(r.schedule_local).replace('T', ' ').slice(0, 16)} (${r.timezone}) | repeat: ${r.repeat}${r.enabled ? '' : ' | paused'}`, '', { id: r.id, title: r.title, snippet: `repeats ${r.repeat}` })
   }
 
   // ---- earlier conversations of this user ----

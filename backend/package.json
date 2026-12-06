@@ -3,15 +3,28 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "engines": { "node": ">=20.6" },
+  "engines": {
+    "node": ">=20.6"
+  },
   "scripts": {
     "start": "node --env-file=../.env src/server.js",
     "dev": "node --watch --env-file=../.env src/server.js",
     "test": "node --test tests/*.test.js",
     "migrate": "node --env-file=../.env scripts/migrate.js",
     "smoke": "node --env-file=../.env scripts/llm-smoke.js",
-    "import:holidays": "node --env-file=../.env scripts/import-holidays.js"
+    "import:holidays": "node --env-file=../.env scripts/import-holidays.js",
+    "backup": "node --env-file=../.env scripts/backup.js",
+    "restore": "node --env-file=../.env scripts/restore.js",
+    "verify:holidays": "node --env-file=../.env scripts/verify-holidays.js",
+    "llm:eval": "node --env-file=../.env scripts/llm-eval.js",
+    "push:worker": "node --env-file=../.env scripts/push-worker.js",
+    "push:keys": "node -e \"const w=require('web-push').generateVAPIDKeys();console.log('VAPID_PUBLIC_KEY='+w.publicKey);console.log('VAPID_PRIVATE_KEY='+w.privateKey)\""
   },
-  "dependencies": {},
-  "devDependencies": { "pg": "^8.13.0" }
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "pg": "^8.13.0"
+  },
+  "dependencies": {
+    "web-push": "^4.0.0"
+  }
 }

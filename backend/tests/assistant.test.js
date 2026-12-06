@@ -155,6 +155,28 @@ describe('product guide, holidays, conflicts, yesterday', () => {
   })
 })
 
+describe('reminder lookup', () => {
+  const lastTurn = () => t.calls.at(-1).messages.at(-1).content
+  it('a plain question finds a matching reminder by title, without saying "reminder"', async () => {
+    const ws = alice.ws
+    store.reminders.push({ id: 'rem-myntra', workspace_id: ws, title: 'Myntra delivery', repeat: 'none', enabled: true, schedule_local: '2026-12-10T10:00', timezone: 'Asia/Kolkata', next_fire_at: '2026-12-10T04:30:00Z' })
+    llmAnswer = () => 'Your Myntra delivery reminder is on 2026-12-10 at 10:00 [R1].'
+    const r = await ask(alice, 'delivery from myntra')
+    assert.match(lastTurn(), /REMINDER "Myntra delivery"/)
+    assert.deepEqual(r.done.message.sources.map((s) => s.kind), ['reminder'])
+  })
+  it('"remainders" (common misspelling) is understood as reminders', async () => {
+    llmAnswer = () => 'ok'
+    await ask(alice, 'is it in my remainders')
+    assert.match(lastTurn(), /REMINDERS/)
+  })
+  it('another user never sees the reminder', async () => {
+    llmAnswer = () => NOT_FOUND
+    await ask(bob, 'delivery from myntra')
+    assert.doesNotMatch(lastTurn(), /Myntra delivery/)
+  })
+})
+
 describe('write path (proposals)', () => {
   let proposal
   it('drops malformed proposals and keeps valid ones', async () => {

@@ -15,7 +15,7 @@ const iso = (v) => {
   return encodeURIComponent(v)
 }
 /** Search words are reduced to letters/digits/_/- so they can never carry PostgREST filter syntax. */
-export const safeWords = (words) => [...new Set(words.map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}_-]/gu, '')).filter((w) => w.length >= 2))].slice(0, 6)
+export const safeWords = (words, max = 12) => [...new Set(words.map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}_-]/gu, '')).filter((w) => w.length >= 2))].slice(0, max)
 const orIlike = (cols, words) => `or=(${cols.flatMap((c) => words.map((w) => `${c}.ilike.*${w}*`)).join(',')})`
 const inList = (ids) => `(${ids.map(uuid).join(',')})`
 
@@ -172,6 +172,23 @@ export class SupabaseUserDb {
   }
   reminders(ws, limit = 25) {
     return this.req('GET', `reminders?select=id,title,schedule_local,timezone,repeat,enabled,next_fire_at,task_id,note_id,event_id&workspace_id=eq.${uuid(ws)}&enabled=eq.true&order=next_fire_at.asc.nullslast&limit=${Math.min(limit, 50)}`)
+  }
+
+  /** Titles from the caller's own notes, tasks, events and reminders: the vocabulary used to correct misspellings. */
+  async vocabulary(ws) {
+    const w = uuid(ws)
+    const [n, t, e, r] = await Promise.all([
+      this.req('GET', `notes?select=title&${this.#noteBase(ws)}&order=updated_at.desc&limit=300`),
+      this.req('GET', `tasks?select=title&workspace_id=eq.${w}&order=created_at.desc&limit=300`),
+      this.req('GET', `calendar_events?select=title&workspace_id=eq.${w}&order=start_at.desc&limit=300`),
+      this.req('GET', `reminders?select=title&workspace_id=eq.${w}&order=created_at.desc&limit=300`),
+    ])
+    return [...(n ?? []), ...(t ?? []), ...(e ?? []), ...(r ?? [])].map((x) => x.title)
+  }
+  remindersSearch(ws, words, limit = 8) {
+    const w = safeWords(words)
+    if (!w.length) return Promise.resolve([])
+    return this.req('GET', `reminders?select=id,title,schedule_local,timezone,repeat,enabled,next_fire_at&workspace_id=eq.${uuid(ws)}&${orIlike(['title'], w)}&order=schedule_local.desc&limit=${Math.min(limit, 20)}`)
   }
 
   // ---- conversations & messages (author-only) -------------------------------

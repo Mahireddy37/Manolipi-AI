@@ -5,6 +5,7 @@ import { DATE_RE, UUID_RE } from './db.js'
 import { LLMError, llmUserMessage } from './llm.js'
 import { OFF_TOPIC, buildUserTurn, fullSystem } from './prompt.js'
 import { retrieve } from './retrieval.js'
+import { understandQuery } from './semantic.js'
 import { clean, oneLine } from './sanitize.js'
 import { ProposalFilter, leakCheck, parseProposals, splitProposals, validDate, validTime, validateCitations } from './validate.js'
 
@@ -63,6 +64,11 @@ export async function ensureAllowed(db) {
   return ctx
 }
 
+/** True when retrieval found no reminder/task/event/holiday/guide record and no note sentence that matched (a note found only by its title or opening text does not count). */
+const needsRewrite = (r) => !r.sources.some((s) => (s.kind === 'note' ? !!s.blockId : s.kind !== 'context'))
+/** Short or pronoun-led messages ("and when is it?", "what about the second one") depend on the earlier turns. */
+const looksLikeFollowUp = (m) => m.trim().split(/s+/).length <= 4 || /^(and|also|so|then|what about|how about|why|but)/i.test(m.trim()) || /(it|that|this|those|them|they|there|one|ones|he|she)/i.test(m)
+
 function toLlmMessages(history, turn) {
   const msgs = []
   for (const m of history) {
@@ -109,7 +115,15 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   if (ui.folderId) { const f = (await db.folders(ws).catch(() => [])).find((x) => x.id === ui.folderId); if (f) ui.folderName = oneLine(f.name, 80) }
   if (ui.noteId) { const n = await db.getNote(ws, ui.noteId).catch(() => null); if (n && !n.ai_excluded && !n.deleted_at) ui.noteTitle = oneLine(n.title || 'Untitled', 120) }
 
-  const r = await retrieve({ db, ctx, question: input.message, scope: input.scope, uiContext: ui, conversationId: conv.id, nowMs: now, budget: cfg.limits.maxContextChars })
+  // Retrieve first (keywords + spelling correction against the user's own titles). Only when that finds nothing solid, or the message
+  // is a follow-up that depends on earlier turns, spend one short LLM call to rewrite the question (synonyms, context) and retrieve again.
+  // This keeps free-tier request usage at one call per question in the common case.
+  const retrieveWith = (understood) => retrieve({ db, ctx, question: input.message, scope: input.scope, uiContext: ui, conversationId: conv.id, understood, nowMs: now, budget: cfg.limits.maxContextChars })
+  let r = await retrieveWith(null)
+  if (cfg.limits.understand && (needsRewrite(r) || (history.length > 0 && looksLikeFollowUp(input.message)))) {
+    const understood = await understandQuery({ cfg, streamLLM, question: input.message, history, signal })
+    if (understood) r = await retrieveWith(understood)
+  }
   emit('status', { phase: 'retrieved', records: r.sources.length })
 
   const turn = buildUserTurn({ contextText: r.text, facts: r.facts, notices: r.notices, uiContext: ui, question: clean(input.message, cfg.limits.maxMessageChars) })

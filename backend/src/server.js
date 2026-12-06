@@ -36,6 +36,8 @@ export function makeApp(cfg, deps = {}) {
     }
     return h
   }
+  // Behind a reverse proxy every request has the proxy's address; with TRUST_PROXY=1 use the last X-Forwarded-For entry (added by that proxy).
+  const clientIp = (req) => (cfg.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').pop().trim() : '') || req.socket.remoteAddress
   const baseHeaders = (req) => ({ ...corsFor(req), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
 
   const json = (req, res, status, data, extra = {}) => {
@@ -134,13 +136,13 @@ export function makeApp(cfg, deps = {}) {
     const t0 = Date.now()
     const url = new URL(req.url, 'http://localhost')
     try {
-      if (!limiter.hit(`ip:${req.socket.remoteAddress}`, cfg.limits.ipPerMinute)) throw new HttpError(429, 'rate_limited', 'Too many requests.', { retryAfter: 30 })
+      if (!limiter.hit(`ip:${clientIp(req)}`, cfg.limits.ipPerMinute)) throw new HttpError(429, 'rate_limited', 'Too many requests.', { retryAfter: 30 })
       if (req.method === 'OPTIONS') { res.writeHead(204, baseHeaders(req)); return res.end() }
       await route(req, res, url)
     } catch (e) {
       const err = e instanceof HttpError ? e : new HttpError(500, 'internal', 'Something went wrong.')
       if (!(e instanceof HttpError)) console.error(`[${id}] unhandled`, e?.name, e?.message)
-      if (!res.headersSent) json(req, res, err.status, { error: { code: err.code, message: err.message } }, err.extra?.retryAfter ? { 'Retry-After': String(err.extra.retryAfter) } : {})
+      if (!res.headersSent) json(req, res, err.status, { error: { code: err.code, message: err.message } }, { ...(err.extra?.retryAfter ? { 'Retry-After': String(err.extra.retryAfter) } : {}), ...(err.status === 413 ? { Connection: 'close' } : {}) }) // do not reuse a connection whose request body was not read
       else if (!res.writableEnded) res.end()
     } finally {
       // Never log bodies, headers or tokens: method, path and status only.
@@ -154,7 +156,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const cfg = loadConfig()
   if (cfg.missing.length) console.error(`Missing configuration: ${cfg.missing.join(', ')}. The server will answer 503 until it is set.`)
   const { handler } = makeApp(cfg)
-  createServer(handler).listen(cfg.port, () => {
+  process.on('unhandledRejection', (e) => console.error('unhandledRejection', e?.name, e?.message))
+  const server = createServer(handler)
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 10_000).unref() })
+  server.listen(cfg.port, () => {
     console.log(`Minflow AI backend on http://localhost:${cfg.port} | provider=${cfg.llm.provider} model=${cfg.llm.model} | key ${cfg.llm.apiKey ? 'set' : 'MISSING'}`)
   })
 }

@@ -53,7 +53,6 @@ export function Sidebar({ onNavigate, collapsed = false, onToggle }: { onNavigat
           navigate('/search?focus=1')
           onNavigate?.()
         }}
-        aria-label="Search or ask (Ctrl+K)"
         className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-left text-sm text-muted hover:border-line-strong"
       >
         <Search size={16} aria-hidden="true" />
