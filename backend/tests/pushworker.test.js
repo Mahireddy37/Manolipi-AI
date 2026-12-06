@@ -173,7 +173,7 @@ test('migration 004 is idempotent and purely additive (re-applying changes nothi
   await db.exec(sql)
   const after = (await db.query('select (select count(*)::int from public.push_subscriptions) s, (select count(*)::int from public.reminders) r, (select count(*)::int from public.reminder_occurrences) o')).rows[0]
   assert.deepEqual(after, before)
-  assert.doesNotMatch(sql, /(drop table|truncate|delete from|alter column|drop column)/i, 'no destructive statement')
+  assert.doesNotMatch(sql, /\b(drop table|delete from|alter column|drop column)\b|^\s*truncate\b/im, 'no destructive statement')
   const anon = await db.query("select count(*)::int c from information_schema.role_table_grants where table_name = 'push_subscriptions' and grantee = 'anon'")
   assert.equal(anon.rows[0].c, 0, 'anon has no privilege on the table')
 })

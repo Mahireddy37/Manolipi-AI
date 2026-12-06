@@ -1,5 +1,6 @@
 // Retrieval for RAG. Intent is detected deterministically; every lookup is one of the fixed, parameterised queries in
 // db.js, scoped to the caller's workspace. Only the records needed for the question are returned, within a size budget.
+import { HttpError } from './auth.js'
 import { addDays, clockIn, iso, startOfDayMs, todayIn, weekdayIn } from './time.js'
 import { clean, oneLine } from './sanitize.js'
 import { pickGuide } from './knowledge.js'
@@ -32,6 +33,7 @@ export function detectIntent(q) {
     conflicts: has(/conflict|overlap|clash|double.?book|am i free|free (time|slot)|available (time|slot)|busy/),
     notesWindow: has(/notes?\b.{0,30}\b(this|last|past) (week|month)|notes? (from|of|in|on|since) (today|yesterday)|recent(ly)? (notes?|edited|updated)|latest notes?|new notes?/),
     publicOnly: has(/public holiday|gazetted|national holiday|bank holiday|day off|off day/),
+    nextWeek: has(/\bnext week\b/),
     period: period ?? (report ? 'week' : null),
     periodRaw: period,
     overdue: has(/overdue|past due|\blate\b|behind/),
@@ -48,6 +50,41 @@ export function detectIntent(q) {
     compare: has(/compare|difference|versus|\bvs\.?\b|contrast/),
     proposeWrite: has(/remind me|add (a )?task|create (a )?(task|reminder)|set (a )?reminder|schedule (a|an)\b|\btodo:|\btask:/),
   }
+}
+
+/** Which part of the workspace each lookup reads. Used to report failed lookups instead of silently treating them as "nothing found". */
+const MODULE_OF = {
+  searchNotes: 'notes', recentNotes: 'notes', noteBlocks: 'notes', notesSince: 'notes', noteList: 'notes', folders: 'notes', tagsForNotes: 'notes',
+  tasksOpen: 'tasks', tasksOverdue: 'tasks', tasksDueBetween: 'tasks', tasksCompletedSince: 'tasks', tasksCreatedSince: 'tasks', tasksSearch: 'tasks',
+  eventsBetween: 'calendar events', eventsSearch: 'calendar events',
+  holidaysBetween: 'holidays and festivals', holidaysSearch: 'holidays and festivals',
+  reminders: 'reminders', remindersSearch: 'reminders',
+  searchMessages: 'earlier chats',
+}
+const KIND_OF = { notes: 'note', tasks: 'task', 'calendar events': 'event', reminders: 'reminder', 'holidays and festivals': 'holiday', 'earlier chats': 'chat' }
+
+/**
+ * Wraps the database so every lookup is tracked. A lookup that errors is recorded as FAILED and yields no rows, so the caller can tell
+ * "searched and found nothing" from "could not search". An expired session is never swallowed: it must reach the user as such.
+ */
+function trackLookups(raw) {
+  const queried = new Set(), failed = new Set()
+  const db = new Proxy(raw, {
+    get(target, name) {
+      const fn = target[name]
+      const mod = MODULE_OF[name]
+      if (typeof fn !== 'function' || !mod) return typeof fn === 'function' ? fn.bind(target) : fn
+      return async (...args) => {
+        queried.add(mod)
+        try { return await fn.apply(target, args) } catch (e) {
+          if (e instanceof HttpError && e.code === 'unauthenticated') throw e
+          failed.add(mod)
+          return name === 'tagsForNotes' ? {} : []
+        }
+      }
+    },
+  })
+  return { db, queried, failed }
 }
 
 const mdTime = (d, t) => (d ? `${d}${t ? ` ${String(t).slice(0, 5)}` : ''}` : 'no date')
@@ -85,16 +122,18 @@ const taskLine = (t, nowMs) => {
 /**
  * @returns {{ text: string, sources: object[], facts: string[], notes: string[], intent: object }}
  */
-export async function retrieve({ db, ctx, question, scope, uiContext, conversationId, understood = null, nowMs = Date.now(), budget = 14000 }) {
+export async function retrieve({ db: rawDb, ctx, question, scope, uiContext, conversationId, understood = null, nowMs = Date.now(), budget = 14000 }) {
   const ws = ctx.workspaceId
   const tz = ctx.timezone
+  const { db, queried, failed } = trackLookups(rawDb)
   // Semantic query understanding: the rewritten (standalone, spell-corrected) question plus synonyms from the LLM, and spelling
   // correction against the user's own titles. Asked/corrected terms weigh more than synonyms when ranking.
   const standalone = understood?.standalone ?? ''
   const rewritten = standalone && standalone.toLowerCase() !== String(question).toLowerCase()
   const intent = detectIntent(rewritten ? `${question} ${standalone}` : question)
   const asked = [...new Set([...keywords(question), ...keywords(standalone)])]
-  const vocab = vocabularyOf((await db.vocabulary?.(ws)?.catch(() => [])) ?? [])
+  const titles = await db.vocabulary?.(ws)?.catch(() => null) // null when the lookup failed; [] means the workspace really has no records
+  const vocab = vocabularyOf(titles ?? [])
   const llmTerms = understood?.terms ?? []
   const primary = [...new Set([...asked, ...asked.flatMap((w) => correctWord(w, vocab)), ...llmTerms.filter((t) => asked.some((w) => editDistance(w, t, 2) <= 2))])]
   const synonyms = llmTerms.filter((t) => !primary.includes(t))
@@ -203,11 +242,17 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
     }
   }
   const horizon = intent.period === 'month' ? 30 : intent.period === 'week' ? 7 : 1
+  // One date window for tasks, events and reminders. "next week" is the coming Monday to Sunday; otherwise it starts today (or tomorrow).
+  const win = (() => {
+    const sinceMonday = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].indexOf(weekdayIn(tz, nowMs))
+    const start = intent.nextWeek && intent.period === 'week' ? addDays(today, 7 - Math.max(sinceMonday, 0)) : intent.period === 'tomorrow' ? addDays(today, 1) : today
+    return { start, end: addDays(start, intent.period === 'tomorrow' ? 1 : horizon) }
+  })()
+  if (intent.period) facts.push(`Date window used for this question: ${win.start} to ${addDays(win.end, -1)} inclusive (${intent.period === 'tomorrow' ? 'tomorrow' : intent.nextWeek && intent.period === 'week' ? 'next week, Monday to Sunday' : intent.period === 'day' ? 'today' : intent.period === 'week' ? 'the next 7 days' : 'the next 30 days'}).`)
   const needTasks = tasksOnly || intent.tasks || intent.overdue || intent.deadlines || intent.schedule || intent.period || intent.productivity || intent.proposeWrite
   let taskHeading = 'TASKS'
   if (needTasks) {
-    const winStart = intent.period === 'tomorrow' ? addDays(today, 1) : today
-    const winEnd = addDays(winStart, intent.period === 'tomorrow' ? 1 : horizon)
+    const { start: winStart, end: winEnd } = win
     if (intent.overdue || intent.schedule || intent.period === 'day' || intent.deadlines) addTasks(await db.tasksOverdue(ws, iso(nowMs), 20))
     if (intent.deadlines || intent.schedule || intent.period || intent.overdue) addTasks(await db.tasksDueBetween(ws, iso(dayStart(winStart)), iso(dayStart(winEnd)), 40))
     if (!intent.overdue && !intent.period && !intent.productivity) addTasks(await db.tasksOpen(ws, 25))
@@ -240,8 +285,8 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
   if (!tasksOnly || intent.calendar || intent.schedule) {
     const needEvents = intent.calendar || intent.schedule || intent.conflicts || intent.period || tasksOnly
     if (needEvents) {
-      const winStart = intent.period === 'tomorrow' ? addDays(today, 1) : today
-      const winEnd = addDays(winStart, intent.period === 'tomorrow' ? 1 : intent.period ? horizon : 14)
+      const winStart = win.start
+      const winEnd = intent.period ? win.end : addDays(win.start, 14)
       const events = await db.eventsBetween(ws, iso(dayStart(winStart)), iso(dayStart(winEnd)), 30)
       if (intent.conflicts && events?.length) {
         // Overlaps are computed here from stored start/end instants: the model reports them but never works them out.
@@ -299,8 +344,8 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
   if (!helpOnly && (intent.reminders || intent.schedule || intent.period === 'day' || intent.proposeWrite)) {
     let rems = await db.reminders(ws, 25)
     if (intent.period && intent.period !== 'month') {
-      const from = intent.period === 'tomorrow' ? addDays(today, 1) : today
-      const to = addDays(from, intent.period === 'week' ? 7 : 1)
+      const from = win.start
+      const to = win.end
       rems = (rems ?? []).filter((r) => r.next_fire_at && Date.parse(r.next_fire_at) >= dayStart(from) && Date.parse(r.next_fire_at) < dayStart(to))
     }
     const seen = new Set((rems ?? []).map((x) => x.id))
@@ -325,7 +370,12 @@ export async function retrieve({ db, ctx, question, scope, uiContext, conversati
     }
   }
 
+  const sourceCount = (m) => b.sources.filter((x) => x.kind === KIND_OF[m]).length
+  const done = [...queried].filter((m) => !failed.has(m) && KIND_OF[m])
+  if (done.length) facts.push(`Lookups the backend completed successfully, with the records found for this question: ${done.map((m) => `${m}: ${sourceCount(m)}`).join('; ')}. A count of 0 for a lookup that completed means it ran and nothing matched.`)
+  if (Array.isArray(titles) && titles.length === 0) facts.push('The workspace currently has no notes, tasks, calendar events or reminders at all.')
+  if (failed.size) notices.push(`These lookups FAILED, so their results are unknown: ${[...failed].join(', ')}. Do not say that nothing exists for them. Tell the user that part of the workspace could not be loaded just now and to try again.`)
   if (intent.proposeWrite) facts.push('The user appears to be asking you to create something: use the <proposals> block (see rules) rather than claiming it was created.')
   const lines = b.lines.filter((l, i, a) => !(l.startsWith('## ') && (i === a.length - 1 || a[i + 1] === '' || a[i + 1].startsWith('## '))))
-  return { text: lines.join('\n').trim(), sources: b.sources, facts, notices, intent }
+  return { text: lines.join('\n').trim(), sources: b.sources, facts, notices, intent, failed: [...failed] }
 }

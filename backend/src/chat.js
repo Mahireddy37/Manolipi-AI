@@ -67,7 +67,7 @@ export async function ensureAllowed(db) {
 /** True when retrieval found no reminder/task/event/holiday/guide record and no note sentence that matched (a note found only by its title or opening text does not count). */
 const needsRewrite = (r) => !r.sources.some((s) => (s.kind === 'note' ? !!s.blockId : s.kind !== 'context'))
 /** Short or pronoun-led messages ("and when is it?", "what about the second one") depend on the earlier turns. */
-const looksLikeFollowUp = (m) => m.trim().split(/s+/).length <= 4 || /^(and|also|so|then|what about|how about|why|but)/i.test(m.trim()) || /(it|that|this|those|them|they|there|one|ones|he|she)/i.test(m)
+export const looksLikeFollowUp = (m) => m.trim().split(/\s+/).length <= 4 || /^(and|also|so|then|what about|how about|why|but)\b/i.test(m.trim()) || /\b(it|that|this|those|them|they|there|one|ones|he|she|previous|earlier|same)\b/i.test(m)
 
 function toLlmMessages(history, turn) {
   const msgs = []
@@ -127,6 +127,8 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   // This keeps free-tier request usage at one call per question in the common case.
   const retrieveWith = (understood) => retrieve({ db, ctx, question: input.message, scope: input.scope, uiContext: ui, conversationId: conv.id, understood, nowMs: now, budget: cfg.limits.maxContextChars })
   let r = await retrieveWith(null)
+  // Nothing could be read from the workspace: say so. Answering would otherwise read as "you have no records", which would be false.
+  if (r.failed.length && !r.sources.length) throw new HttpError(503, 'workspace_unavailable', "I couldn't load your workspace data just now, so I can't answer reliably. Please try again in a moment.")
   // Free-tier providers rate-limit per minute. After one 429, skip the optional rewrite call for a short while so the answer call
   // (the one the user is waiting for) gets the remaining quota instead of competing with a call that is only a nicety.
   const guarded = async function* (c, req, o) {
@@ -135,7 +137,11 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   const providerBusy = (PROVIDER_BUSY.get(streamLLM) ?? 0) > Date.now()
   if (cfg.limits.understand && !providerBusy && (needsRewrite(r) || (history.length > 0 && looksLikeFollowUp(input.message)))) {
     const understood = await understandQuery({ cfg, streamLLM: guarded, question: input.message, history, signal })
-    if (understood) r = await retrieveWith(understood)
+    if (understood) {
+      const again = await retrieveWith(understood)
+      if (again.failed.length && !again.sources.length && !r.failed.length) throw new HttpError(503, 'workspace_unavailable', "I couldn't load your workspace data just now, so I can't answer reliably. Please try again in a moment.")
+      r = again
+    }
   }
   emit('status', { phase: 'retrieved', records: r.sources.length })
 

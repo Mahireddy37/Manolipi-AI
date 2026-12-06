@@ -63,6 +63,17 @@ describe('LLM adapters', () => {
     const q = await collect(streamCompletion(cfgFor('openai', 0), { system: 's', messages: [] }, { fetchImpl: async () => new Response('<html>nope</html>', { status: 429 }), ...noSleep })).catch((x) => x)
     assert.equal(q.detail, 'http_429')
   })
+  it('Gemini 400 FAILED_PRECONDITION (free tier not available from this region) gets its own clear, non-retried error', async () => {
+    let n = 0
+    const body = JSON.stringify({ error: { code: 400, status: 'FAILED_PRECONDITION', message: 'User location is not supported for the API use.' } })
+    const e = await collect(streamCompletion(cfgFor('openai', 2), { system: 's', messages: [] }, { fetchImpl: async () => { n++; return new Response(body, { status: 400 }) }, ...noSleep })).catch((x) => x)
+    assert.equal(e.code, 'llm_region')
+    assert.equal(e.detail, 'http_400_FAILED_PRECONDITION')
+    assert.equal(n, 1, 'not retried: the same server would be refused again')
+    const { llmUserMessage } = await import('../src/llm.js')
+    assert.match(llmUserMessage('llm_region'), /region/i)
+    assert.doesNotMatch(llmUserMessage('llm_region'), /AIza|sk-|key=/)
+  })
   it('maps 5xx, auth errors, network failure and timeouts', async () => {
     const run = (fetchImpl, retries = 0) => collect(streamCompletion(cfgFor('openai', retries), { system: 's', messages: [] }, { fetchImpl, ...noSleep }))
     await assert.rejects(run(async () => new Response('', { status: 503 })), { code: 'llm_unavailable' })

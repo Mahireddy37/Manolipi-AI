@@ -27,6 +27,7 @@ const USER_MESSAGES = {
   llm_unavailable: 'The AI provider is temporarily unavailable. Please try again shortly.',
   llm_misconfigured: 'The AI provider rejected the server configuration. Ask the administrator to check the LLM settings.',
   llm_bad_response: 'The AI provider returned an unexpected response. Please try again.',
+  llm_region: 'The AI provider refused the request from where this server is hosted (Google limits the free Gemini tier by region). The administrator needs to host the backend in a supported region or enable billing on the Google project.',
 }
 export const llmUserMessage = (code) => USER_MESSAGES[code] ?? USER_MESSAGES.llm_unavailable
 
@@ -38,6 +39,8 @@ function classify(status, bodyText, headers) {
   if (status === 429) return new LLMError('llm_rate_limited', `HTTP 429`, { status, retryAfterMs, retryable: true, detail })
   if (status === 408 || status === 504) return new LLMError('llm_timeout', `HTTP ${status}`, { status, retryable: true, detail })
   if (status >= 500 || status === 529) return new LLMError('llm_unavailable', `HTTP ${status}`, { status, retryAfterMs, retryable: true, detail })
+  // Gemini answers 400 FAILED_PRECONDITION when the free tier is not available for the caller's region or project. Retrying cannot help.
+  if (status === 400 && /FAILED_PRECONDITION/.test(reason)) return new LLMError('llm_region', 'HTTP 400 FAILED_PRECONDITION (region or project not eligible)', { status, detail })
   if (status === 401 || status === 403 || status === 404) return new LLMError('llm_misconfigured', `HTTP ${status}`, { status, detail })
   return new LLMError('llm_bad_response', `HTTP ${status} ${String(bodyText).slice(0, 120).replace(/\s+/g, ' ')}`, { status, detail })
 }
