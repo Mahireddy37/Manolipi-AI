@@ -2,7 +2,9 @@
 // provider live on the backend. Every request carries that token, and the backend derives the user from it.
 import { supabase } from '../../lib/supabase'
 
-const BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:8000').replace(/\/+$/, '')
+// localhost is a development default only; a production build without VITE_API_BASE_URL must fail clearly, never call the visitor's own machine.
+const BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? (import.meta.env.DEV ? 'http://localhost:8000' : '')).replace(/\/+$/, '')
+const needBase = () => { if (!BASE) throw new ApiError('not_configured', 'The assistant service is not configured for this site.', 503) }
 
 export interface Source {
   ref: string
@@ -71,6 +73,7 @@ async function token(): Promise<string> {
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
+    needBase()
     res = await fetch(`${BASE}${path}`, {
       method,
       headers: { Authorization: `Bearer ${await token()}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
@@ -111,6 +114,7 @@ export async function streamChat(
 ): Promise<void> {
   let res: Response
   try {
+    needBase()
     res = await fetch(`${BASE}/api/ai/chat`, {
       method: 'POST',
       signal,
