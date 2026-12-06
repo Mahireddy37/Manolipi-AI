@@ -10,7 +10,7 @@ import { clearRecentSelection, getPageContext, getRecentSelection } from '../../
 import { toDbId } from '../../lib/dbIds'
 import { authConfigured } from '../../lib/supabase'
 import { flushSync, useSyncStatus } from '../../lib/workspaceSync'
-import { api, ApiError, streamChat, type ConversationDto, type MessageDto, type ProposalDto, type UiContext } from './api'
+import { api, ApiError, streamChat, warmBackend, type ConversationDto, type MessageDto, type ProposalDto, type UiContext } from './api'
 import { HistoryPanel } from './HistoryPanel'
 import { MessageView } from './MessageView'
 
@@ -52,6 +52,8 @@ export function AssistantPage() {
   const disabled = !ws.settings.aiEnabled || !live
   const needsConsent = ws.settings.aiEnabled && !ws.settings.aiCloudConsent
   const pageNote = page?.noteId ? ws.notes.find((n) => n.id === page.noteId && !n.deletedAt) : undefined
+
+  useEffect(() => { if (live) warmBackend() }, [live]) // wake a sleeping free-tier backend while the user is still typing
 
   const refreshList = useCallback(async () => {
     if (!live) return
@@ -116,12 +118,14 @@ export function AssistantPage() {
     const ac = new AbortController()
     abort.current = ac
     try {
-      const synced = await flushSync() // the backend reads from the database: make sure it matches what is on screen
+      // the backend reads from the database: make sure it matches what is on screen, but never let a slow sync block the question
+      const synced = await Promise.race([flushSync(), new Promise<boolean>((r) => setTimeout(() => r(false), 12_000))])
       if (!synced) toast('Workspace sync is failing, so answers may not include your latest changes.', 'error')
       const scope = scopeKey === 'note' && noteId ? { kind: 'note', noteId: await toDbId(noteId) } : { kind: scopeKey }
       const context = await buildContext()
       let convId = activeId
       await streamChat({ message: p, conversationId: activeId, scope, context }, {
+        onWaking: () => toast('Waking up the assistant service. The first answer after a quiet period can take up to a minute.'),
         onMeta: (meta) => { convId = meta.conversationId; setActiveId(meta.conversationId) },
         onDelta: (t) => setMessages((m) => m.map((x) => (x.id === asstId ? { ...x, text: x.text + t } : x))),
         onDone: (d) => {
@@ -290,7 +294,7 @@ export function AssistantPage() {
               <input ref={fileInput} type="file" accept=".txt,.md,.csv,.json,text/*" className="hidden" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = '' }} />
             </div>
             <label htmlFor="ai-input" className="sr-only">Message the assistant</label>
-            <textarea ref={input} id="ai-input" style={{ outline: 'none', boxShadow: 'none', border: '0' }} rows={1} maxLength={4000} disabled={blocked} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text) } }} placeholder="Ask anything about your workspace..." className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-5 text-ink outline-none placeholder:text-muted disabled:opacity-60" />
+            <textarea ref={input} id="ai-input" style={{ outline: 'none', boxShadow: 'none', border: '0' }} rows={1} maxLength={4000} disabled={blocked} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text) } }} placeholder={!ws.settings.aiEnabled ? 'AI is turned off in Settings → AI privacy' : !live ? 'Sign in with a real account to use the assistant' : needsConsent ? 'Choose “Allow and continue” above to start' : 'Ask anything about your workspace...'} className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-5 text-ink outline-none placeholder:text-muted disabled:opacity-60" />
             <button type="button" aria-label={listening ? 'Stop dictation' : 'Dictate'} title={SR ? (listening ? 'Stop dictation' : 'Dictate') : 'Voice input is not supported in this browser'} disabled={blocked || !SR} aria-pressed={listening} onClick={toggleMic} className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-hover disabled:opacity-40 ${listening ? 'bg-primary-soft text-primary' : 'text-muted hover:text-ink'}`}><Mic size={18} /></button>
             {busy
               ? <button type="button" aria-label="Stop" onClick={() => abort.current?.abort()} className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-white"><Square size={13} fill="currentColor" /></button>

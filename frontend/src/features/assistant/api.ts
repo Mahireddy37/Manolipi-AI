@@ -70,18 +70,81 @@ async function token(): Promise<string> {
   return data.session.access_token
 }
 
+// ---- reaching the backend ----
+// The backend runs on a free tier that sleeps when idle: the first request can hang for up to a minute, or fail before any response
+// (the host's wake-up page carries no CORS headers, so the browser reports a bare TypeError). Both are waiting, not errors.
+const CONNECT_MS = 100_000 // headers must arrive within this
+const WAKE_MS = 75_000 // how long to keep checking /health before giving up
+const IDLE_MS = 60_000 // a stream that goes silent this long is treated as interrupted
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const withDeadline = (a: AbortSignal | undefined, ms: number): { signal: AbortSignal; done: () => void } => {
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(new DOMException('timeout', 'TimeoutError')), ms)
+  const onAbort = () => ctl.abort(a?.reason)
+  if (a) { if (a.aborted) onAbort(); else a.addEventListener('abort', onAbort, { once: true }) }
+  return { signal: ctl.signal, done: () => { clearTimeout(timer); a?.removeEventListener('abort', onAbort) } }
+}
+
+/** Fire-and-forget request that wakes a sleeping backend while the user is still typing. Never throws. */
+export function warmBackend(): void {
+  if (!BASE) return
+  void fetch(`${BASE}/health`, { cache: 'no-store' }).catch(() => undefined)
+}
+
+async function waitUntilAwake(signal?: AbortSignal): Promise<boolean> {
+  const until = Date.now() + WAKE_MS
+  while (Date.now() < until && !signal?.aborted) {
+    const t = withDeadline(signal, 8000)
+    try {
+      const r = await fetch(`${BASE}/health`, { cache: 'no-store', signal: t.signal })
+      if (r.ok) return true
+    } catch { /* still starting */ } finally { t.done() }
+    await sleep(3000)
+  }
+  return false
+}
+
+/**
+ * fetch with a deadline. If the backend is unreachable or answers 502/503/504 (the platform's "starting up" responses; the app
+ * itself never ran, so repeating the request cannot duplicate anything), tell the caller it is waking, wait for /health, retry once.
+ */
+async function reach(url: string, init: RequestInit, signal: AbortSignal | undefined, onWaking?: () => void): Promise<Response> {
+  const attempt = async () => {
+    const t = withDeadline(signal, CONNECT_MS)
+    try { return await fetch(url, { ...init, signal: t.signal }) } finally { t.done() }
+  }
+  const stopped = (e: unknown) => (e as Error).name === 'AbortError' && !!signal?.aborted
+  try {
+    const res = await attempt()
+    if (![502, 503, 504].includes(res.status)) return res
+  } catch (e) {
+    if (stopped(e)) throw e
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ApiError('offline', 'You are offline. Reconnect and try again.')
+  }
+  onWaking?.()
+  if (!(await waitUntilAwake(signal))) {
+    if (signal?.aborted) throw new DOMException('aborted', 'AbortError')
+    throw new ApiError('network', 'The assistant service did not wake up in time. Please try again in a minute.')
+  }
+  try { return await attempt() } catch (e) {
+    if (stopped(e)) throw e
+    throw new ApiError('network', 'Could not reach the assistant service. Please try again.')
+  }
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
     needBase()
-    res = await fetch(`${BASE}${path}`, {
+    res = await reach(`${BASE}${path}`, {
       method,
       headers: { Authorization: `Bearer ${await token()}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    })
+    }, undefined)
   } catch (e) {
     if (e instanceof ApiError) throw e
-    throw new ApiError('network', 'Could not reach the assistant service. Is the backend running?')
+    throw new ApiError('network', 'Could not reach the assistant service. Please try again.')
   }
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(data?.error?.code ?? 'error', data?.error?.message ?? `Request failed (${res.status})`, res.status)
@@ -104,6 +167,8 @@ export interface ChatHandlers {
   onMeta?: (m: { conversationId: string; userMessageId: string; title: string }) => void
   onDelta: (text: string) => void
   onDone: (d: { conversationId: string; message: Omit<MessageDto, 'proposals'>; proposals: ProposalDto[] }) => void
+  /** The backend is starting up (free-tier cold start); the request is retried automatically. */
+  onWaking?: () => void
 }
 
 /** Streams one assistant turn (SSE over fetch so the Authorization header can be sent). Resolves when the stream ends. */
@@ -115,15 +180,14 @@ export async function streamChat(
   let res: Response
   try {
     needBase()
-    res = await fetch(`${BASE}/api/ai/chat`, {
+    res = await reach(`${BASE}/api/ai/chat`, {
       method: 'POST',
-      signal,
       headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    })
+    }, signal, h.onWaking)
   } catch (e) {
     if (e instanceof ApiError || (e as Error).name === 'AbortError') throw e
-    throw new ApiError('network', 'Could not reach the assistant service. Is the backend running?')
+    throw new ApiError('network', 'Could not reach the assistant service. Please try again.')
   }
   if (!res.ok || !res.body) {
     const d = await res.json().catch(() => null)
@@ -134,7 +198,11 @@ export async function streamChat(
   let buf = ''
   let finished = false
   for (;;) {
-    const { done, value } = await reader.read()
+    // a silent stream must not leave the chat busy for ever
+    let idle: ReturnType<typeof setTimeout> | undefined
+    const next = await Promise.race([reader.read(), new Promise<'idle'>((r) => { idle = setTimeout(() => r('idle'), IDLE_MS) })]).finally(() => clearTimeout(idle))
+    if (next === 'idle') { void reader.cancel().catch(() => undefined); throw new ApiError('timeout', 'The assistant took too long to answer. Please try again.') }
+    const { done, value } = next
     if (done) break
     buf += dec.decode(value, { stream: true })
     let i: number
