@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { NavLink, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Plus } from 'lucide-react'
 import { Page } from '../../components/layout/Page'
 import { Button } from '../../components/ui/Button'
@@ -25,7 +25,6 @@ const VIEWS: { key: TaskView; label: string; empty: string }[] = [
 export function TasksPage() {
   const { view = 'today' } = useParams()
   const [params, setParams] = useSearchParams()
-  const navigate = useNavigate()
   const ws = useWorkspace()
   const now = useNow()
   const [creating, setCreating] = useState(false)
@@ -71,7 +70,7 @@ export function TasksPage() {
         </ul>
       )}
 
-      <TaskFormDialog open={creating} onClose={() => setCreating(false)} draft={{ dueDate: current.key === 'today' ? todayIn(tz) : undefined }} offerReminder onCreated={(t) => navigate(`/tasks/${current.key}?task=${t.id}`)} />
+      <TaskFormDialog open={creating} onClose={() => setCreating(false)} draft={{ dueDate: current.key === 'today' ? todayIn(tz) : undefined }} offerReminder />
       <TaskFormDialog open={!!openTask} task={openTask} onClose={closeDrawer} />
       {dialog}
     </Page>

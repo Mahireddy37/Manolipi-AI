@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, FileText, Plus, Trash2 } from 'lucide-react'
 import { Dialog, ConfirmDialog } from '../../components/ui/Dialog'
 import { Button, IconButton } from '../../components/ui/Button'
 import { Field, Input, Select, Textarea } from '../../components/ui/Form'
+import { DatePicker, TimePicker, tzLabel } from '../../components/ui/DateTime'
 import { Badge } from '../../components/ui/Display'
+import { useToast } from '../../components/ui/Toast'
 import { useWorkspace } from '../../data/hooks'
 import { createTask, deleteReminder, deleteTask, saveReminder, setTaskStatus, updateTask, pausedReminderCount } from '../../data/repository'
 import { noteLink } from '../../data/selectors'
@@ -41,6 +43,9 @@ const parseTags = (s: string) => [...new Set(s.split(/[,\s]+/).map((t) => t.repl
 
 export function TaskFormDialog({ open, onClose, task, draft, offerReminder, onCreated }: Props) {
   const ws = useWorkspace()
+  const toast = useToast()
+  const submitting = useRef(false)
+  const [creating, setCreating] = useState(false)
   const editing = !!task
   const live = task ? ws.tasks.find((t) => t.id === task.id) ?? task : null
   const [title, setTitle] = useState('')
@@ -60,6 +65,8 @@ export function TaskFormDialog({ open, onClose, task, draft, offerReminder, onCr
 
   useEffect(() => {
     if (!open) return
+    submitting.current = false
+    setCreating(false)
     const src = task ?? null
     setTitle(src?.title ?? draft?.title ?? '')
     setDescription(src?.description ?? draft?.description ?? '')
@@ -100,12 +107,28 @@ export function TaskFormDialog({ open, onClose, task, draft, offerReminder, onCr
       onClose()
       return
     }
-    const created = createTask({ ...fields, status, timezone: tz, noteId: draft?.noteId ?? null, sourceBlockId: draft?.sourceBlockId ?? null, sourceText: draft?.sourceText ?? null })
-    if (remind && fields.dueDate) {
-      saveReminder({ title: `Reminder: ${fields.title}`, taskId: created.id, noteId: null, eventId: null, scheduleLocal: `${fields.dueDate}T${fields.dueTime ?? '09:00'}`, timezone: tz, repeat: 'none', channel: 'in_app', enabled: true })
-    }
-    onCreated?.(created)
-    onClose()
+    if (submitting.current) return
+    submitting.current = true
+    setCreating(true)
+    setError('')
+    // Let "Creating..." paint before the write, then close only if it succeeded.
+    setTimeout(() => {
+      try {
+        const created = createTask({ ...fields, status, timezone: tz, noteId: draft?.noteId ?? null, sourceBlockId: draft?.sourceBlockId ?? null, sourceText: draft?.sourceText ?? null })
+        if (remind && fields.dueDate) {
+          saveReminder({ title: `Reminder: ${fields.title}`, taskId: created.id, noteId: null, eventId: null, scheduleLocal: `${fields.dueDate}T${fields.dueTime ?? '09:00'}`, timezone: tz, repeat: 'none', channel: 'in_app', enabled: true })
+        }
+        toast('Task created successfully.')
+        onCreated?.(created)
+        onClose()
+      } catch {
+        // Keep the dialog open with everything the user typed.
+        submitting.current = false
+        setCreating(false)
+        setError('Could not create the task. Please try again.')
+        toast('Could not create the task. Please try again.', 'error')
+      }
+    }, 0)
   }
 
   const finishRestore = (restore: boolean) => {
@@ -125,8 +148,8 @@ export function TaskFormDialog({ open, onClose, task, draft, offerReminder, onCr
         footer={
           <>
             {editing && live && <Button variant="ghost" className="mr-auto text-danger" icon={<Trash2 size={15} />} onClick={() => setConfirmDelete(true)}>Delete</Button>}
-            <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" onClick={save}>{editing ? 'Save changes' : 'Create task'}</Button>
+            <Button onClick={onClose} disabled={creating}>Cancel</Button>
+            <Button variant="primary" onClick={save} disabled={creating} aria-busy={creating}>{editing ? 'Save changes' : creating ? 'Creating...' : 'Create task'}</Button>
           </>
         }
       >
@@ -134,8 +157,8 @@ export function TaskFormDialog({ open, onClose, task, draft, offerReminder, onCr
           <Field label="Title" error={error}>{(id) => <Input id={id} data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} aria-invalid={!!error} />}</Field>
           <Field label="Description">{(id) => <Textarea id={id} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} className="min-h-16" />}</Field>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
-            <Field label="Due date">{(id) => <Input id={id} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />}</Field>
-            <Field label={dueDate ? `Due time (${tz})` : 'Due time'}>{(id) => <Input id={id} type="time" disabled={!dueDate} value={dueTime} onChange={(e) => setDueTime(e.target.value)} />}</Field>
+            <Field label="Due date">{(id) => <DatePicker id={id} tz={tz} value={dueDate} onChange={(v) => { setDueDate(v); if (!v) setDueTime('') }} />}</Field>
+            <Field label={dueDate ? `Due time (${tzLabel(tz)})` : 'Due time'}>{(id) => <TimePicker id={id} tz={tz} disabled={!dueDate} value={dueTime} onChange={setDueTime} />}</Field>
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
             <Field label="Priority">

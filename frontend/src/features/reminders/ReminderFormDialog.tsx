@@ -3,6 +3,7 @@ import { ConfirmDialog, Dialog } from '../../components/ui/Dialog'
 import { Button } from '../../components/ui/Button'
 import { Trash2 } from 'lucide-react'
 import { Field, Input, Select, Toggle } from '../../components/ui/Form'
+import { DatePicker, TimePicker } from '../../components/ui/DateTime'
 import { Banner } from '../../components/ui/Display'
 import { useWorkspace } from '../../data/hooks'
 import { defaultReminderLocal, deleteReminder, saveReminder } from '../../data/repository'
@@ -83,8 +84,8 @@ export function ReminderFormDialog({ open, onClose, initial, onSaved }: { open: 
         {linkedTask && <Banner tone="blue">Linked to task: <strong>{linkedTask.title}</strong>. Completing the task pauses this reminder.</Banner>}
         <Field label="Label">{(id) => <Input id={id} data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Date">{(id) => <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
-          <Field label="Time">{(id) => <Input id={id} type="time" value={time} onChange={(e) => setTime(e.target.value)} />}</Field>
+          <Field label="Date">{(id) => <DatePicker id={id} tz={timezone} clearable={false} value={date} onChange={(v) => v && setDate(v)} />}</Field>
+          <Field label="Time">{(id) => <TimePicker id={id} tz={timezone} clearable={false} value={time} onChange={(v) => v && setTime(v)} />}</Field>
         </div>
         <Field label="Time zone">
           {(id) => (

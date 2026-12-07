@@ -214,7 +214,6 @@ export function NoteEditor({ note, readOnly, focusBlockId, onSaveState, register
         onClose={() => setTaskDraft(null)}
         draft={taskDraft ?? undefined}
         offerReminder
-        onCreated={() => toast('Task created and linked to this note')}
       />
     </div>
   )

@@ -159,7 +159,7 @@ describe('data boundary and safety', () => {
 
 describe('helpers', () => {
   it('parseUnderstanding accepts valid JSON, strips junk, and rejects the rest', () => {
-    assert.deepEqual(parseUnderstanding('Sure! {"standalone":"Hello  there","terms":["Alpha","beta","!!","x"]}'), { standalone: 'Hello there', terms: ['alpha', 'beta'] })
+    assert.deepEqual(parseUnderstanding('Sure! {"standalone":"Hello  there","terms":["Alpha","beta","!!","x"]}'), { intent: 'workspace', standalone: 'Hello there', terms: ['alpha', 'beta'] })
     assert.equal(parseUnderstanding('no json'), null)
     assert.equal(parseUnderstanding('{"standalone":"","terms":[]}'), null)
     assert.equal(parseUnderstanding('{"standalone":"x".'), null)

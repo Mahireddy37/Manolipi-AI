@@ -4,7 +4,8 @@ import { HttpError } from './auth.js'
 import { DATE_RE, UUID_RE } from './db.js'
 import { LLMError, llmUserMessage } from './llm.js'
 import { OFF_TOPIC, buildUserTurn, fullSystem } from './prompt.js'
-import { retrieve } from './retrieval.js'
+import { detectIntent, retrieve } from './retrieval.js'
+import { clockIn, todayIn, weekdayIn } from './time.js'
 import { understandQuery } from './semantic.js'
 import { clean, oneLine } from './sanitize.js'
 import { ProposalFilter, leakCheck, parseProposals, splitProposals, validDate, validTime, validateCitations } from './validate.js'
@@ -69,6 +70,8 @@ const needsRewrite = (r) => !r.sources.some((s) => (s.kind === 'note' ? !!s.bloc
 /** Short or pronoun-led messages ("and when is it?", "what about the second one") depend on the earlier turns. */
 export const looksLikeFollowUp = (m) => m.trim().split(/\s+/).length <= 4 || /^(and|also|so|then|what about|how about|why|but)\b/i.test(m.trim()) || /\b(it|that|this|those|them|they|there|one|ones|he|she|previous|earlier|same)\b/i.test(m)
 
+const hasWorkspaceSignal = (m) => { const i = detectIntent(m); return !!(i.tasks || i.calendar || i.reminders || i.holidays || i.deadlines || i.overdue || i.proposeWrite || i.summarize || i.notesWindow || i.productivity || i.help || i.structure || i.history || i.slots) }
+
 function toLlmMessages(history, turn) {
   const msgs = []
   for (const m of history) {
@@ -126,16 +129,33 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   // is a follow-up that depends on earlier turns, spend one short LLM call to rewrite the question (synonyms, context) and retrieve again.
   // This keeps free-tier request usage at one call per question in the common case.
   const retrieveWith = (understood) => retrieve({ db, ctx, question: input.message, scope: input.scope, uiContext: ui, conversationId: conv.id, understood, nowMs: now, budget: cfg.limits.maxContextChars })
-  let r = await retrieveWith(null)
-  // Nothing could be read from the workspace: say so. Answering would otherwise read as "you have no records", which would be false.
-  if (r.failed.length && !r.sources.length) throw new HttpError(503, 'workspace_unavailable', "I couldn't load your workspace data just now, so I can't answer reliably. Please try again in a moment.")
-  // Free-tier providers rate-limit per minute. After one 429, skip the optional rewrite call for a short while so the answer call
-  // (the one the user is waiting for) gets the remaining quota instead of competing with a call that is only a nicety.
   const guarded = async function* (c, req, o) {
     try { yield* streamLLM(c, req, o) } catch (e) { if (e instanceof LLMError && e.code === 'llm_rate_limited') PROVIDER_BUSY.set(streamLLM, Date.now() + PROVIDER_COOLDOWN_MS); throw e }
   }
+  // Very short messages with no obvious workspace keyword ("helo", "thnks", "wht is time") are triaged first by the LLM, by meaning:
+  // greetings, thanks and time/date questions are answered without any workspace lookup; a short workspace question reuses the same
+  // understanding for retrieval. Everything else keeps the one-call path.
+  let early = null
+  if (cfg.limits.understand && input.message.trim().split(/\s+/).length <= 4 && !hasWorkspaceSignal(input.message) && (PROVIDER_BUSY.get(streamLLM) ?? 0) <= Date.now()) {
+    early = await understandQuery({ cfg, streamLLM: guarded, question: input.message, history, signal })
+  }
+  let r
+  if (early && early.intent !== 'workspace') {
+    const tz = ctx.timezone
+    r = {
+      text: '', sources: [], notices: [], failed: [], intent: {},
+      facts: [
+        `Today is ${weekdayIn(tz, now)}, ${todayIn(tz, now)}; the current local time is ${clockIn(tz, now)} (time zone ${tz}).`,
+        "This message is conversational or asks only for the current date/time, so no workspace lookup was done. Do not say anything about the user's records.",
+      ],
+    }
+  } else r = await retrieveWith(early)
+  // Nothing could be read from the workspace: say so. Answering would otherwise read as "you have no records", which would be false.
+  if (r.failed.length && !r.sources.length) throw new HttpError(503, 'workspace_unavailable', "I couldn't load your workspace data just now, so I can't answer reliably. Please try again in a moment.")
+  // Free-tier providers rate-limit per minute. After one 429, skip the optional rewrite call for a short while so the answer call
+  // (the one the user is waiting for) gets the remaining quota.
   const providerBusy = (PROVIDER_BUSY.get(streamLLM) ?? 0) > Date.now()
-  if (cfg.limits.understand && !providerBusy && (needsRewrite(r) || (history.length > 0 && looksLikeFollowUp(input.message)))) {
+  if (!early && cfg.limits.understand && !providerBusy && (needsRewrite(r) || (history.length > 0 && looksLikeFollowUp(input.message)))) {
     const understood = await understandQuery({ cfg, streamLLM: guarded, question: input.message, history, signal })
     if (understood) {
       const again = await retrieveWith(understood)

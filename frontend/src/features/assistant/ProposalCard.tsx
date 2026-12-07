@@ -4,6 +4,7 @@ import { Check, Pencil, X } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Display'
 import { Field, Input, Select } from '../../components/ui/Form'
+import { DatePicker, TimePicker } from '../../components/ui/DateTime'
 import { useToast } from '../../components/ui/Toast'
 import { adoptCreatedRecord } from '../../data/repository'
 import { getState } from '../../data/store'
@@ -78,8 +79,8 @@ export function ProposalCard({ p, onChange }: { p: ProposalDto; onChange: (p: Pr
       {pending && editing ? (
         <div className="grid gap-2 sm:grid-cols-2">
           <div className="sm:col-span-2"><Field label="Title">{(id) => <Input id={id} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />}</Field></div>
-          <Field label={isTask ? 'Due date (optional)' : 'Date'}>{(id) => <Input id={id} type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />}</Field>
-          <Field label="Time">{(id) => <Input id={id} type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} />}</Field>
+          <Field label={isTask ? 'Due date (optional)' : 'Date'}>{(id) => <DatePicker id={id} tz={p.timezone} value={draft.date} onChange={(v) => setDraft({ ...draft, date: v })} />}</Field>
+          <Field label="Time">{(id) => <TimePicker id={id} tz={p.timezone} value={draft.time} onChange={(v) => setDraft({ ...draft, time: v })} />}</Field>
           {isTask ? (
             <Field label="Priority">{(id) => <Select id={id} value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value as Priority })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></Select>}</Field>
           ) : (

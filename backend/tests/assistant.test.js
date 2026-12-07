@@ -8,8 +8,9 @@ const alice = addUser(store)
 const bob = addUser(store)
 const ids = seed(store, alice)
 let llmAnswer = () => 'ok'
+let triageFn = () => ''
 let t
-before(async () => { t = await boot({ store, cfg: testConfig({ limits: { perMinute: 1000 } }), llm: (req, n) => llmAnswer(req, n) }) })
+before(async () => { t = await boot({ store, cfg: testConfig({ limits: { perMinute: 1000 } }), llm: (req, n) => llmAnswer(req, n), understand: (req) => triageFn(req) }) })
 after(() => t.close())
 const ask = (user, message, extra = {}) => t.chat(user.token, { message, ...extra })
 
@@ -314,4 +315,47 @@ describe('provider failures surface as safe errors (and are persisted question-o
       tt.close()
     })
   }
+})
+
+describe('conversation and clock questions', () => {
+  const triage = (intent, standalone = '') => JSON.stringify({ intent, standalone, terms: [] })
+  it('answers greetings without reading the workspace', async () => {
+    triageFn = () => triage('chat', 'Hello')
+    llmAnswer = () => 'Hello! How can I help you today?'
+    const r = await ask(alice, 'Helo')
+    assert.equal(r.done.message.text, 'Hello! How can I help you today?')
+    const turn = t.calls.at(-1).messages.at(-1).content
+    assert.match(turn, /no workspace lookup was done/)
+    assert.doesNotMatch(turn, /API sprint meeting|Submit API report/)
+    assert.equal(r.done.proposals.length, 0)
+  })
+  it('puts the real current time and zone in the facts for a clock question', async () => {
+    triageFn = () => triage('datetime', 'What is the time?')
+    llmAnswer = () => 'It is now.'
+    await ask(alice, 'Wht is time')
+    const turn = t.calls.at(-1).messages.at(-1).content
+    assert.match(turn, /Today is \w+day, \d{4}-\d{2}-\d{2}; the current local time is \d{2}:\d{2} \(time zone [\w/]+\)/)
+  })
+  it('still retrieves for a misspelled workspace question using the same triage call', async () => {
+    triageFn = () => triage('workspace', 'API validation notes')
+    llmAnswer = () => 'ok'
+    const before = t.ucalls.length
+    await ask(alice, 'API validaton')
+    assert.equal(t.ucalls.length - before, 1, 'one understanding call, not two')
+    assert.match(t.calls.at(-1).messages.at(-1).content, /API sprint meeting/)
+  })
+  it('does not spend a triage call on short messages that clearly mention the workspace', async () => {
+    triageFn = () => triage('chat', 'x')
+    llmAnswer = () => 'ok'
+    const before = t.ucalls.length
+    await ask(alice, 'Tody tasks')
+    assert.equal(t.ucalls.length, before)
+    assert.doesNotMatch(t.calls.at(-1).messages.at(-1).content, /no workspace lookup was done/)
+  })
+  it('never exposes another user\'s records in a chat turn', async () => {
+    triageFn = () => triage('chat', 'hi')
+    llmAnswer = () => 'Hi!'
+    await ask(bob, 'hi')
+    assert.doesNotMatch(t.calls.at(-1).messages.at(-1).content, /API sprint meeting/)
+  })
 })

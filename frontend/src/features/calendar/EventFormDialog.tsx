@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Dialog, ConfirmDialog } from '../../components/ui/Dialog'
 import { Button } from '../../components/ui/Button'
 import { Field, Input, Select, Textarea, Toggle } from '../../components/ui/Form'
+import { DatePicker, TimePicker } from '../../components/ui/DateTime'
 import { useWorkspace } from '../../data/hooks'
 import { deleteEvent, saveEvent } from '../../data/repository'
 import { allTimezones, todayIn, wallClock } from '../../data/time'
@@ -67,10 +68,10 @@ export function EventFormDialog({ open, onClose, event, defaultDate, defaultTime
           <Field label="Title">{(id) => <Input id={id} data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
           <Toggle checked={allDay} onChange={setAllDay} label="All-day" description="All-day events use dates only, with no time or zone shift." />
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Start date">{(id) => <Input id={id} type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); if (endDate < e.target.value) setEndDate(e.target.value) }} />}</Field>
-            {!allDay && <Field label="Start time">{(id) => <Input id={id} type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />}</Field>}
-            <Field label="End date">{(id) => <Input id={id} type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />}</Field>
-            {!allDay && <Field label="End time">{(id) => <Input id={id} type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />}</Field>}
+            <Field label="Start date">{(id) => <DatePicker id={id} tz={timezone} clearable={false} value={startDate} onChange={(v) => { if (!v) return; setStartDate(v); if (endDate < v) setEndDate(v) }} />}</Field>
+            {!allDay && <Field label="Start time">{(id) => <TimePicker id={id} tz={timezone} clearable={false} value={startTime} onChange={(v) => v && setStartTime(v)} />}</Field>}
+            <Field label="End date">{(id) => <DatePicker id={id} tz={timezone} clearable={false} value={endDate} min={startDate} onChange={(v) => v && setEndDate(v)} />}</Field>
+            {!allDay && <Field label="End time">{(id) => <TimePicker id={id} tz={timezone} clearable={false} value={endTime} onChange={(v) => v && setEndTime(v)} />}</Field>}
           </div>
           {!allDay && (
             <Field label="Time zone" hint="Shown in your profile time zone on the calendar.">
