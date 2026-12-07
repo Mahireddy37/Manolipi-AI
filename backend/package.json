@@ -21,10 +21,10 @@
     "push:keys": "node -e \"const w=require('web-push').generateVAPIDKeys();console.log('VAPID_PUBLIC_KEY='+w.publicKey);console.log('VAPID_PRIVATE_KEY='+w.privateKey)\""
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.1",
-    "pg": "^8.13.0"
+    "@electric-sql/pglite": "^0.6.1"
   },
   "dependencies": {
+    "pg": "^8.13.0",
     "web-push": "^4.0.0"
   }
 }
