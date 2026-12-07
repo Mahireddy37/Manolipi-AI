@@ -1,0 +1,41 @@
+/* Landing page only. Colours come from the app's existing tokens (index.css); this file just adds motion and a few helpers. */
+html:has(.lp-root) { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+
+.lp-reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; transition-delay: var(--d, 0ms); }
+.lp-reveal.lp-in { opacity: 1; transform: none; }
+
+@keyframes lp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@keyframes lp-drift { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(18px, -14px) scale(1.06); } }
+@keyframes lp-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes lp-caret { 50% { opacity: 0; } }
+@keyframes lp-dot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+.lp-float { animation: lp-float 6s ease-in-out infinite; }
+.lp-float-slow { animation: lp-float 8s ease-in-out infinite; animation-delay: -2s; }
+.lp-drift { animation: lp-drift 14s ease-in-out infinite; }
+.lp-pop { animation: lp-pop .35s ease both; }
+.lp-caret::after { content: ''; display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -0.12em; background: currentColor; animation: lp-caret 1s steps(1) infinite; }
+.lp-dots span { display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: 9999px; background: currentColor; animation: lp-dot 1.2s infinite; }
+.lp-dots span:nth-child(2) { animation-delay: .15s; }
+.lp-dots span:nth-child(3) { animation-delay: .3s; }
+
+.lp-glow { background: radial-gradient(60% 60% at 50% 0%, var(--primary-soft), transparent 70%); }
+.lp-grid-fade { background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 22px 22px; mask-image: radial-gradient(70% 60% at 50% 30%, #000, transparent 75%); -webkit-mask-image: radial-gradient(70% 60% at 50% 30%, #000, transparent 75%); }
+
+.lp-faq-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease; }
+.lp-faq-body[data-open='true'] { grid-template-rows: 1fr; }
+.lp-faq-body > div { overflow: hidden; }
+
+.lp-check { transition: background-color .2s, border-color .2s; }
+.lp-strike { transition: color .25s; background: linear-gradient(currentColor, currentColor) no-repeat left center / 0% 1px; transition: background-size .35s ease, color .25s; }
+.lp-strike[data-done='true'] { background-size: 100% 1px; color: var(--faint); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-reveal { opacity: 1; transform: none; transition: none; }
+  .lp-float, .lp-float-slow, .lp-drift, .lp-caret::after, .lp-dots span { animation: none !important; }
+}
+html[data-motion='reduce'] .lp-reveal { opacity: 1; transform: none; transition: none; }
+html[data-motion='reduce'] .lp-float, html[data-motion='reduce'] .lp-float-slow, html[data-motion='reduce'] .lp-drift { animation: none !important; }
+
+/* The app's dark-theme primary is a light blue, so white text on it is too faint; use a dark ink there (landing only). */
+[data-theme='dark'] .lp-root .bg-primary { color: #0e2237; }

@@ -41,12 +41,16 @@ test.describe('routing', () => {
     await expect(page.getByText('This reset link is invalid or has expired.')).toBeVisible()
   })
 
-  test('signed out, a protected deep link goes to Login; an unknown path never shows a server 404', async ({ page }) => {
-    for (const r of ['/notes', '/settings', '/does-not-exist']) {
+  test('signed out, a protected deep link goes to Login; an unknown path goes home, never to a server 404', async ({ page }) => {
+    for (const r of ['/notes', '/settings']) {
       const res = await page.goto(r)
       expect(res?.status()).toBe(200)
       await expect(page).toHaveURL(/\/login$/)
     }
+    const res = await page.goto('/does-not-exist')
+    expect(res?.status()).toBe(200)
+    await expect(page).toHaveURL(/localhost:4173\/$/) // unknown paths fall back to the public home page
+    await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible()
   })
 
   test('static assets and the service worker are served as files, not as the HTML fallback', async ({ request }) => {

@@ -1,8 +1,9 @@
 import { lazy, Suspense } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Shell } from '../components/layout/Shell'
 import { ConfirmEmailPage, LoginPage, RegisterPage, RequireAuth, ResetPasswordPage, UpdatePasswordPage } from '../features/auth/AuthPages'
 import { DashboardPage } from '../features/dashboard/DashboardPage'
+import { useSession } from '../data/hooks'
 import { NotesPage } from '../features/notes/NotesPage'
 const NoteEditorPage = lazy(() => import('../features/notes/NoteEditorPage').then((m) => ({ default: m.NoteEditorPage })))
 import { SearchPage } from '../features/search/SearchPage'
@@ -11,7 +12,16 @@ const CalendarPage = lazy(() => import('../features/calendar/CalendarPage').then
 import { RemindersPage } from '../features/reminders/RemindersPage'
 import { NotificationsPage } from '../features/notifications/NotificationsPage'
 const AssistantPage = lazy(() => import('../features/assistant/AssistantPage').then((m) => ({ default: m.AssistantPage })))
+const LandingPage = lazy(() => import('../features/landing/LandingPage').then((m) => ({ default: m.LandingPage })))
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+
+/** Signed out, "/" is the public landing page; every other protected path still goes to Login. Signed in, "/" is the dashboard. */
+function ProtectedLayout() {
+  const session = useSession()
+  const { pathname } = useLocation()
+  if ((!session || session.demo) && pathname === '/') return <LandingPage />
+  return <RequireAuth><Shell /></RequireAuth>
+}
 
 export function App() {
   return (
@@ -22,7 +32,7 @@ export function App() {
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/update-password" element={<UpdatePasswordPage />} />
-      <Route element={<RequireAuth><Shell /></RequireAuth>}>
+      <Route element={<ProtectedLayout />}>
         <Route index element={<DashboardPage />} />
         <Route path="notes" element={<NotesPage />} />
         <Route path="notes/:noteId" element={<NoteEditorPage />} />

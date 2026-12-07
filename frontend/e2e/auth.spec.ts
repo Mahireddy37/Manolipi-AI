@@ -2,7 +2,7 @@ import { DEMO_STRINGS, expect, login, signOut, test } from './helpers'
 
 test.describe('unauthenticated visitors', () => {
   test('every protected route redirects to the sign-in page', async ({ page }) => {
-    for (const path of ['/', '/notes', '/notes/abc', '/tasks/all', '/calendar', '/reminders', '/notifications', '/assistant', '/settings', '/search']) {
+    for (const path of ['/notes', '/notes/abc', '/tasks/all', '/calendar', '/reminders', '/notifications', '/assistant', '/settings', '/search']) {
       await page.goto(path)
       await expect(page, path).toHaveURL(/\/login$/)
       await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
@@ -37,7 +37,7 @@ test.describe('unauthenticated visitors', () => {
     await expect(page.getByText('Check your inbox to confirm your account.')).toBeVisible()
     expect(sb.users.get('pat@example.test')?.confirmed).toBe(false)
     await page.goto('/')
-    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible() // signed out: the public landing page, never the app
   })
   test('password reset request always gives the same neutral answer', async ({ page, sb }) => {
     sb.addUser('a@example.test')
@@ -75,7 +75,7 @@ test.describe('sessions', () => {
     await sb.install(fresh)
     const p2 = await fresh.newPage()
     await p2.goto('http://localhost:4173/')
-    await expect(p2).toHaveURL(/\/login$/)
+    await expect(p2.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible() // signed out: the public landing page, no app data
     await fresh.close()
   })
   test('a new tab in the same browser starts signed out (tab-scoped sessions)', async ({ context, page, sb }) => {
@@ -83,6 +83,8 @@ test.describe('sessions', () => {
     await login(page, 'a@example.test')
     const tab = await context.newPage()
     await tab.goto('/')
+    await expect(tab.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible()
+    await tab.goto('/notes')
     await expect(tab).toHaveURL(/\/login$/)
   })
   test('sign out ends the session; the back button cannot reopen the app', async ({ page, sb }) => {
@@ -91,7 +93,7 @@ test.describe('sessions', () => {
     await page.goto('/notes') // gives the history a signed-in entry to go back to
     await signOut(page)
     await page.goBack()
-    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('heading', { name: /good (morning|afternoon|evening)|welcome/i })).toHaveCount(0) // landing or Login, never the app
     await page.goto('/notes')
     await expect(page).toHaveURL(/\/login$/)
   })
@@ -102,6 +104,8 @@ test.describe('sessions', () => {
     await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (/^sb-.*auth-token/.test(k)) { const v = JSON.parse(sessionStorage.getItem(k)!); v.expires_at = 1; v.expires_in = 0; sessionStorage.setItem(k, JSON.stringify(v)) } })
     sb.users.delete('a@example.test') // refresh with the old refresh token now fails too
     await page.reload()
+    await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible() // signed out: the public landing page, no app data
+    await page.goto('/notes')
     await expect(page).toHaveURL(/\/login$/)
   })
 })
