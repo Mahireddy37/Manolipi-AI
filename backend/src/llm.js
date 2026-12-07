@@ -118,43 +118,49 @@ export async function* streamCompletion(cfg, req, { fetchImpl = fetch, signal, s
   const r = buildRequest(llm, req)
   let attempt = 0
   for (;;) {
-    const timeout = AbortSignal.timeout(llm.timeoutMs)
-    const sig = signal ? AbortSignal.any([signal, timeout]) : timeout
-    let res
+    // A real (ref'd) timer, cleared when this attempt ends: AbortSignal.timeout() is unref'd, so a request that is only
+    // waiting on it can let the process exit before the timeout ever fires.
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), llm.timeoutMs)
+    const timeout = ctl.signal
     try {
-      res = await fetchImpl(r.url, { method: 'POST', headers: r.headers, body: JSON.stringify(r.body), signal: sig })
-      if (!res.ok) throw classify(res.status, await res.text().catch(() => ''), res.headers)
-    } catch (e) {
-      const err = e instanceof LLMError ? e : signal?.aborted ? e : timeout.aborted ? new LLMError('llm_timeout', 'timeout', { retryable: true }) : new LLMError('llm_unavailable', 'network', { retryable: true })
-      if (signal?.aborted) throw e
-      if (err.retryable && attempt < llm.retries) {
-        attempt++
-        await sleep(err.retryAfterMs ?? Math.min(500 * 2 ** attempt, 4000))
-        continue
+      const sig = signal ? AbortSignal.any([signal, timeout]) : timeout
+      let res
+      try {
+        res = await fetchImpl(r.url, { method: 'POST', headers: r.headers, body: JSON.stringify(r.body), signal: sig })
+        if (!res.ok) throw classify(res.status, await res.text().catch(() => ''), res.headers)
+      } catch (e) {
+        const err = e instanceof LLMError ? e : signal?.aborted ? e : timeout.aborted ? new LLMError('llm_timeout', 'timeout', { retryable: true }) : new LLMError('llm_unavailable', 'network', { retryable: true })
+        if (signal?.aborted) throw e
+        if (err.retryable && attempt < llm.retries) {
+          attempt++
+          await sleep(err.retryAfterMs ?? Math.min(500 * 2 ** attempt, 4000))
+          continue
+        }
+        throw err
       }
-      throw err
-    }
-    let started = false, finish = ''
-    try {
-      for await (const data of sse(res, Math.min(llm.timeoutMs, 20000), sig)) {
-        const d = deltaOf(llm, data)
-        if (d.finish) finish = d.finish
-        if (d.text) { started = true; yield d.text }
-        if (d.done) break
+      let started = false, finish = ''
+      try {
+        for await (const data of sse(res, Math.min(llm.timeoutMs, 20000), sig)) {
+          const d = deltaOf(llm, data)
+          if (d.finish) finish = d.finish
+          if (d.text) { started = true; yield d.text }
+          if (d.done) break
+        }
+        // A completion that ended without a single character (provider hiccup, filtered or cut-off output) is not an answer:
+        // nothing has been shown yet, so it is safe to ask again.
+        if (!started) throw new LLMError('llm_bad_response', `empty completion${finish ? ` (finish_reason=${finish})` : ''}`, { retryable: true, detail: `empty_${safeToken(finish) || 'unknown'}` })
+        return
+      } catch (e) {
+        if (signal?.aborted) throw e
+        const err = e instanceof LLMError ? e : timeout.aborted ? new LLMError('llm_timeout', 'timeout') : new LLMError('llm_unavailable', 'stream interrupted')
+        if (!started && err.code !== 'llm_misconfigured' && attempt < llm.retries) {
+          attempt++
+          await sleep(Math.min(500 * 2 ** attempt, 4000))
+          continue
+        }
+        throw err
       }
-      // A completion that ended without a single character (provider hiccup, filtered or cut-off output) is not an answer:
-      // nothing has been shown yet, so it is safe to ask again.
-      if (!started) throw new LLMError('llm_bad_response', `empty completion${finish ? ` (finish_reason=${finish})` : ''}`, { retryable: true, detail: `empty_${safeToken(finish) || 'unknown'}` })
-      return
-    } catch (e) {
-      if (signal?.aborted) throw e
-      const err = e instanceof LLMError ? e : timeout.aborted ? new LLMError('llm_timeout', 'timeout') : new LLMError('llm_unavailable', 'stream interrupted')
-      if (!started && err.code !== 'llm_misconfigured' && attempt < llm.retries) {
-        attempt++
-        await sleep(Math.min(500 * 2 ** attempt, 4000))
-        continue
-      }
-      throw err
-    }
+    } finally { clearTimeout(timer) }
   }
 }
