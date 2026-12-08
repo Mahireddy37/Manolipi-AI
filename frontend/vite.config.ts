@@ -16,7 +16,9 @@ function csp(env: Record<string, string>): Plugin {
     name: 'mindflow-csp',
     apply: 'build',
     transformIndexHtml(html) {
-      const connect = ["'self'", origin(env.VITE_SUPABASE_URL), origin(env.VITE_API_BASE_URL)].filter(Boolean).join(' ')
+      // Realtime sync runs over a WebSocket to the same Supabase project, which connect-src does not cover by default.
+      const sb = origin(env.VITE_SUPABASE_URL)
+      const connect = ["'self'", sb, sb.replace(/^http/, 'ws'), origin(env.VITE_API_BASE_URL)].filter(Boolean).join(' ')
       const policy = [
         "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
         `connect-src ${connect}`, "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'",
