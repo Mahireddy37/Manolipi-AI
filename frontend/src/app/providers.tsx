@@ -5,6 +5,7 @@ import { processDueReminders } from '../data/repository'
 import { startAuthSync } from '../lib/authSync'
 import { trackLocation } from '../lib/assistantContext'
 import { serverNotifications } from '../lib/inbox'
+import { playChime } from '../lib/sound'
 import { onNewNotifications, startRealtime } from '../lib/realtime'
 import { startWorkspaceSync } from '../lib/workspaceSync'
 import { ToastProvider, useToast } from '../components/ui/Toast'
@@ -64,6 +65,7 @@ function NotificationAlerts() {
   useEffect(() => onNewNotifications((list) => {
     if (document.visibilityState !== 'visible') return // the device notification covers a hidden tab
     for (const n of list.slice(0, 3)) toast(n.body ? `${n.title} · ${n.body}` : n.title)
+    playChime()
   }), [toast])
   return null
 }

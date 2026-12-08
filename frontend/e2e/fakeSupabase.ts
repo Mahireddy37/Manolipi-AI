@@ -43,7 +43,7 @@ export class FakeSupabase {
   /** Number of channels currently joined across all open pages. */
   get joinedChannels() { let n = 0; for (const s of this.sockets) n += s.topics.size; return n }
   /** What the database trigger does in production: tell listeners of the workspace which rows of which table changed. */
-  private broadcast(table: string, op: string, rows: Row[], origin: string | null) {
+  broadcast(table: string, op: string, rows: Row[], origin: string | null) {
     const kind = ({ folders: 'folders', notes: 'notes', tasks: 'tasks', calendar_events: 'events', reminders: 'reminders', notifications: 'notifications' } as Record<string, string>)[table]
     const ws = rows.find((r) => r.workspace_id)?.workspace_id as string | undefined
     if (!kind || !ws) return

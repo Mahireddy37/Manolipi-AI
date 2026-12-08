@@ -10,6 +10,9 @@ import { useWorkspace } from '../../data/hooks'
 import { clearDismissedNotifications, dismissNotification, markAllNotificationsSeen, markNotificationSeen, snoozeNotification } from '../../data/repository'
 import { REPEAT_LABEL } from '../../data/schedule'
 import { formatInstant, relativeTime } from '../../data/time'
+import { taskIdFromLink } from '../../data/selectors'
+import { TaskFormDialog } from '../tasks/TaskFormDialog'
+import { ReminderFormDialog } from '../reminders/ReminderFormDialog'
 import type { AppNotification, WorkspaceState } from '../../data/types'
 import { serverNotifications } from '../../lib/inbox'
 import { pushState, type PushState } from '../../lib/push'
@@ -29,7 +32,9 @@ export function deliveryOf(n: AppNotification): { label: string; tone: 'green' |
   if (n.deviceReceipt === 'shown') return { label: 'Shown on your device', tone: 'green' }
   if (n.deviceReceipt === 'app_open') return { label: 'Received while the app was open', tone: 'green' }
   switch (n.push) {
-    case 'pending': return { label: 'Sending to your devices…', tone: 'blue' }
+    case 'pending': return Date.now() - Date.parse(n.firedAt) > 10 * 60_000
+      ? { label: 'Device delivery delayed · shown here', tone: 'amber' }
+      : { label: 'Sending to your devices…', tone: 'blue' }
     case 'accepted': return { label: 'Sent · device has not confirmed yet', tone: 'blue' }
     case 'no_subscription': return { label: 'In-app only · no device has notifications on', tone: 'neutral' }
     case 'failed': return { label: 'Device notification failed', tone: 'amber' }
@@ -81,6 +86,14 @@ export function NotificationsPage() {
   const ws = useWorkspace()
   const [openId, setOpenId] = useState<string | null>(null)
   const opened = openId ? ws.notifications.find((x) => x.id === openId) ?? null : null
+  // "View task" / "View reminder" open the existing editors as windows on this page; the URL stays /notifications.
+  const [taskId, setTaskId] = useState<string | null>(null)
+  const [reminderId, setReminderId] = useState<string | null>(null)
+  const viewTask = taskId ? ws.tasks.find((t) => t.id === taskId) ?? null : null
+  const viewReminder = reminderId ? ws.reminders.find((r) => r.id === reminderId) ?? null : null
+  const taskOf = (n: AppNotification) => { const id = taskIdFromLink(n.link); return id && ws.tasks.some((t) => t.id === id) ? id : null }
+  // Server notifications do not carry the reminder id; a reminder notification links to its task and shares the reminder's title.
+  const reminderOf = (n: AppNotification) => (n.reminderId ? ws.reminders.find((r) => r.id === n.reminderId) : n.category === 'reminder' ? ws.reminders.find((r) => r.title === n.title && (!taskIdFromLink(n.link) || r.taskId === taskIdFromLink(n.link))) : undefined)?.id ?? null
   const open = (n: AppNotification) => { setOpenId(n.id); if (!n.seenAt) markNotificationSeen(n.id) }
   const tz = ws.profile.timezone
   const active = ws.notifications.filter((n) => n.state !== 'dismissed')
@@ -98,13 +111,8 @@ export function NotificationsPage() {
         actions={<><Button onClick={markAllNotificationsSeen}>Mark all seen</Button>{dismissed > 0 && <Button variant="ghost" onClick={clearDismissedNotifications}>Clear {dismissed} dismissed</Button>}</>}
       />
       {!live && <div className="mb-5"><Banner tone="blush">Notifications here are <strong>simulated</strong> and appear only while Manolipi is open. Provider acceptance and real device delivery are not measured in this phase.</Banner></div>}
-      {live && push && push !== 'on' && (
-        <div className="mb-5"><Banner tone="blue">
-          {push === 'denied' ? 'Notifications are blocked for this site in your browser settings, so they appear only here.'
-            : push === 'unsupported' ? 'This browser cannot show notifications while Manolipi is closed, so they appear only here.'
-            : push === 'unconfigured' ? 'Device notifications are not available on this site yet, so notifications appear only here.'
-            : <>Notifications appear here even while Manolipi is closed. To also get alerts on this device, turn on notifications in <Link to="/settings" className="font-medium text-primary hover:underline">Settings</Link>.</>}
-        </Banner></div>
+      {live && push === 'denied' && (
+        <div className="mb-5"><Banner tone="blue">Browser notification permission denied — new notifications still appear here and as in-app alerts. Allow notifications for this site in your browser settings to also get device alerts.</Banner></div>
       )}
 
       {active.length === 0 ? (
@@ -128,7 +136,9 @@ export function NotificationsPage() {
                   {n.snoozeParentId && <Badge>From snooze</Badge>}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {!n.seenAt && <Button size="sm" onClick={() => markNotificationSeen(n.id)}>Mark seen</Button>}
+                  {taskOf(n) && <Button size="sm" onClick={() => { setTaskId(taskOf(n)); if (!n.seenAt) markNotificationSeen(n.id) }}>View task</Button>}
+                  {reminderOf(n) && <Button size="sm" onClick={() => { setReminderId(reminderOf(n)); if (!n.seenAt) markNotificationSeen(n.id) }}>View reminder</Button>}
+                  {!n.seenAt && <Button size="sm" onClick={() => markNotificationSeen(n.id)}>Mark as read</Button>}
                   {n.state === 'delivered' && (n.delivery !== 'server' || n.category === 'reminder') && (
                     <Menu text align="left" label={`Snooze ${n.title}`} trigger={<span className="flex items-center gap-1 px-2 text-sm"><BellOff size={14} />Snooze<span className="sr-only"> {n.title}</span></span>} items={[
                       { label: '10 minutes', onSelect: () => snoozeNotification(n.id, 10) },
@@ -143,6 +153,8 @@ export function NotificationsPage() {
           ))}
         </ul>
       )}
+      <TaskFormDialog open={!!viewTask} task={viewTask} onClose={() => setTaskId(null)} />
+      <ReminderFormDialog open={!!viewReminder} onClose={() => setReminderId(null)} initial={viewReminder ?? undefined} />
       <NotificationModal n={opened} ws={ws} onClose={() => setOpenId(null)} />
       {snoozedCount > 0 && <p className="mt-3 text-xs text-muted">Snoozing creates a new linked occurrence later; the reminder's base schedule does not move.</p>}
     </Page>

@@ -167,7 +167,7 @@ export function DashboardPage() {
 
         <Panel title="Upcoming reminders" icon={<Bell size={16} aria-hidden="true" />} actions={<Link to="/reminders" className="text-xs text-primary hover:underline">Manage</Link>}>
           {reminders.length === 0 ? <EmptyState compact icon={<Bell size={22} />} message="No upcoming reminders." action={<Link to="/reminders" className="text-sm font-medium text-primary hover:underline">Create a reminder</Link>} /> : (
-            <ul className="divide-y divide-line">{reminders.map((r) => <Row key={r.id} to={reminderLink(r)} icon={<Bell size={15} />} meta={formatInstant(r.nextFireAt!, tz)}>{r.title}</Row>)}</ul>
+            <ul className="divide-y divide-line">{reminders.map((r) => <Row key={r.id} to={r.taskId ? `/?task=${r.taskId}` : reminderLink(r)} icon={<Bell size={15} />} meta={formatInstant(r.nextFireAt!, tz)}>{r.title}</Row>)}</ul>
           )}
         </Panel>
 

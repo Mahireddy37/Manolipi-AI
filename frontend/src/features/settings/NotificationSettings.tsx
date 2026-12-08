@@ -9,9 +9,23 @@ import { api, ApiError } from '../assistant/api'
 import { deliveryOf } from '../notifications/NotificationsPage'
 import { serverNotifications } from '../../lib/inbox'
 import { disablePush, enablePush, type PushState } from '../../lib/push'
+import { setSoundEnabled, soundEnabled } from '../../lib/sound'
 import { supabase } from '../../lib/supabase'
 import { syncContext } from '../../lib/workspaceSync'
 import { fetchNotifications } from '../../lib/workspacePull'
+
+/** What is actually true about device notifications on this device. In-app notifications work in every case. */
+export function pushMessage(push: PushState | 'busy', setupFailed: boolean): string {
+  if (setupFailed) return 'Device notification setup failed — in-app notifications remain available.'
+  switch (push) {
+    case 'on': return 'Device notifications enabled.'
+    case 'off': return 'Device notifications disabled — in-app notifications remain available.'
+    case 'denied': return 'Browser notification permission denied — in-app notifications remain available. Allow notifications for this site in your browser settings to enable device notifications.'
+    case 'unsupported': return 'Device notifications unsupported by this browser — in-app notifications remain available.'
+    case 'unconfigured': return 'Device notifications are not set up on this site yet — in-app notifications remain available.'
+    default: return 'Working…'
+  }
+}
 
 const LEADS = [0, 5, 10, 15, 30, 60, 120, 1440]
 const leadLabel = (m: number) => (m === 0 ? 'At the start time' : m < 60 ? `${m} minutes before` : m === 1440 ? '1 day before' : `${m / 60} hour${m > 60 ? 's' : ''} before`)
@@ -29,6 +43,8 @@ export function NotificationSettings({ push, setPush }: { push: PushState | 'bus
   const [testId, setTestId] = useState<string | null>(null)
   const [testNote, setTestNote] = useState('')
   const [sending, setSending] = useState(false)
+  const [setupFailed, setSetupFailed] = useState(false)
+  const [sound, setSound] = useState(soundEnabled)
   const poll = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearInterval(poll.current), [])
 
@@ -39,10 +55,11 @@ export function NotificationSettings({ push, setPush }: { push: PushState | 'bus
   const togglePush = async () => {
     const was = push
     setPush('busy')
+    setSetupFailed(false)
     try {
       if (was === 'on') { await disablePush(); setPush('off'); toast('Device notifications turned off on this device') }
       else { const r = await enablePush(); setPush(r); toast(r === 'on' ? 'Device notifications turned on for this device' : r === 'denied' ? 'Notifications are blocked in your browser settings' : 'Device notifications were not turned on') }
-    } catch { setPush(was); toast('Could not change device notifications. Try again.') }
+    } catch { setPush(was); setSetupFailed(true) }
   }
 
   /** Without realtime the store would not see the receipt; check the record itself for a minute as well. */
@@ -91,18 +108,20 @@ export function NotificationSettings({ push, setPush }: { push: PushState | 'bus
 
   return (
     <>
-      {push === 'unconfigured' || push === 'unsupported'
-        ? <Banner tone="blue">{push === 'unsupported' ? 'This browser cannot show notifications while Manolipi is closed. Notifications still appear in your inbox.' : 'Device notifications are not available on this site yet. Notifications still appear in your inbox.'}</Banner>
-        : <div className="flex flex-wrap items-center gap-2">
-            <Button disabled={push === 'busy' || push === 'denied'} onClick={togglePush}>{push === 'on' ? 'Turn off on this device' : 'Turn on for this device'}</Button>
-            <span className="text-xs text-muted" role="status">{push === 'denied' ? 'Blocked in your browser settings.' : push === 'on' ? 'On for this device.' : push === 'busy' ? 'Working…' : 'Off for this device.'}</span>
-          </div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {push !== 'unsupported' && push !== 'unconfigured' && (
+          <Button disabled={push === 'busy' || push === 'denied'} onClick={togglePush}>{push === 'on' ? 'Disable device notifications' : 'Enable device notifications'}</Button>
+        )}
+        {setupFailed && <Button variant="primary" onClick={togglePush}>Retry</Button>}
+        <span className="text-xs text-muted" role="status">{pushMessage(push, setupFailed)}</span>
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={sending} onClick={sendTest}>Send test notification</Button>
         {status && <span className="text-xs text-muted" role="status" aria-live="polite">{status}</span>}
       </div>
       <p className="text-xs text-muted">“Shown on your device” appears only after the device itself confirms it. A message the push service accepted may still be delayed or dropped by the device or browser.</p>
       <div className="border-t border-line pt-2">
+        <Toggle checked={sound} onChange={(v) => { setSound(v); setSoundEnabled(v) }} label="Notification sound" description="A short chime when a new notification arrives while Manolipi is open. Stored on this device only; the browser may block audio until you have used the page." />
         <Toggle checked={s.notifyTaskDue ?? true} onChange={(v) => updateSettings({ notifyTaskDue: v })} label="Tasks due" description="When a task is due (9:00 on the day for tasks without a time)." />
         <Toggle checked={s.notifyOverdue ?? true} onChange={(v) => updateSettings({ notifyOverdue: v })} label="Overdue tasks" description="Once, at 9:00 the day after a task was due." />
         <Toggle checked={s.notifyEvents ?? true} onChange={(v) => updateSettings({ notifyEvents: v })} label="Calendar events" description="Before an event starts (9:00 for all-day events)." />

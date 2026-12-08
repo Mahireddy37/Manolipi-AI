@@ -316,3 +316,48 @@ Only after these pass should the "simulated notification" wording be considered 
 **Client changes (not yet deployed):** polling fallback every 20 s while not live; slow safety-net resync every 2 minutes even while live (covers a dropped broadcast); channel errors are logged once (`[realtime] workspace channel CHANNEL_ERROR: ...`) instead of looping silently; slower retries after 5 failures; menus render in a portal.
 
 **Tests (local, fake Supabase with a Realtime WebSocket):** one connection (2 channels) per tab and no duplicates across page changes; none on landing, login or legal pages; change in tab A appears in tab B with no reload; reconnect after a dropped socket; notice appears when the server refuses channels and clears by itself once accepted; offline notice appears at once and clears on return.
+
+**Resolved (8 December 2026).** Production check with a temporary test user (deleted afterwards, nothing left behind): joined the private `workspace:` channel (`SUBSCRIBED`), a write produced a broadcast that was received, and Supabase created the `realtime.messages` partitions on that first join (5 present), so the partition concern above did not materialise. The owner then reloaded the deployed site while signed in and confirmed live updates work and the "Live updates paused" notice no longer appears. Not independently measured: latency, many simultaneous users, and the real-device push checklist in section 11.
+
+---
+
+## 13. Update: linked tasks, reminder scheduling, in-app and device notifications (8 December 2026)
+
+### Issues seen in the screen recording (`Screen Recording 2026-12-08 173106.mp4`, reviewed frame by frame)
+1. Reminders page, "Open linked task" navigated to `/tasks/all?task=…` and opened Task details there; after Save the user stayed on Tasks.
+2. Reminders showed "Scheduled" and "In-app (simulated)". The reminder "hi" was due 5:25 PM but still said "Scheduled" at about 5:31 PM: **nothing processed it**.
+3. "Live updates paused · reconnecting" in the corner (fixed earlier today, section 12).
+4. Notifications page and Settings said device notifications were "not available on this site yet".
+
+### Confirmed root causes
+| Symptom | Cause |
+|---|---|
+| Linked task redirect | the link was a route (`/tasks/all?task=`); Reminders, Dashboard and Notifications all navigated to it |
+| Reminders never fired | recurring/one-time reminders were turned into occurrences by a Node worker (`backend/src/pushworker.js`) that had **no scheduler calling it**: Render reports `pushConfigured: false` (no `DATABASE_URL`, VAPID keys or `PUSH_WORKER_SECRET`), the optional pg_cron job was never installed, and the GitHub Actions fallback needs repository secrets that were not set |
+| "Not available on this site yet" | the deployed JavaScript contains **no VAPID public key**: `VITE_VAPID_PUBLIC_KEY` is not set in Vercel (it exists only in your local `frontend/.env`; the keys match the backend's), so the browser can never subscribe |
+| Device push cannot be sent | Render has no push credentials (see above) |
+| Domain change from MindFlow AI | no effect found: the service worker is registered at the site's own origin and subscriptions are per origin; a user simply has to enable device notifications once on `manolipi.vercel.app` |
+
+### What was implemented
+- **Linked task opens in place.** Reminders: "Open linked task" is a button that opens the existing Task details component as a window; URL stays `/reminders`; Save, Cancel and Close stay there; the reminder row shows the task's current title and due time immediately. Notifications: "View task" and "View reminder" open the existing editors in place. Dashboard reminders open the task on the dashboard. Calendar already opened tasks in place. Opening or closing a window no longer moves the page behind it (focus is taken without scrolling).
+- **Scheduler inside Postgres (`database/migrations/007_sql_scheduler.sql`).** `next_reminder_occurrence()` (recurrence maths, none/daily/weekdays/weekly/monthly, UTC storage, user's time zone), `process_due_reminders()` and `run_notification_cycle()` (reminders + task due/overdue + calendar events). Idempotent, `for update skip locked`, a rescheduled/disabled/deleted reminder behaves correctly, occurrences more than 24 h late are marked missed, and a long outage does not replay every missed day. Scheduled every minute with **Supabase pg_cron** (`database/optional/scheduler-sql.sql`): free, no Render, no browser tab, no WebSocket. Edge Functions were evaluated and not needed: the database already holds the logic, and an Edge Function would add a second copy of the recurrence maths.
+- **Honest delivery states.** Generated (a row exists) → push accepted by the provider → shown on the device (device receipt) are separate. A notification with no registered device says "In-app only", not "sending"; one still pending after 10 minutes says "Device delivery delayed · shown here". The "In-app (simulated)" label is gone for signed-in accounts (it is still correct, and shown, in demo mode). A reminder whose time has passed but is not yet processed shows "Due · processing" instead of "Scheduled".
+- **In-app popups work without WebSocket.** A popup for every new notification on whatever page is open, de-duplicated by notification id across live events and refreshes; the sidebar badge updates from the same store; missed notifications are waiting (badge and history) when the site is reopened; popups work with browser permission denied. New actions: View task, View reminder, Mark as read, Dismiss. Optional chime (Settings → Notifications → Notification sound, off by default, stored on the device, silently skipped if the browser blocks audio).
+- **Status messages** (Settings): "Device notifications enabled." / "…disabled — in-app notifications remain available." / "Browser notification permission denied…" / "…unsupported by this browser…" / "Device notification setup failed — in-app notifications remain available." with a Retry button / "…not set up on this site yet…". The button reads Enable / Disable device notifications and permission is requested only by that click. The Notifications page shows a banner only when permission is denied.
+
+### Production changes made today (with your approval)
+- Migration 007 applied; pg_cron enabled; job `manolipi-notification-cycle` (`* * * * *`) active. (Earlier today: 005 and 006.)
+- Generated `PUSH_WORKER_SECRET` in your local `.env` only (not committed).
+
+### Verified in production (temporary user, fully deleted afterwards; nothing left behind)
+Created a one-time reminder, a daily reminder and a task, each due about 1–2 minutes ahead, then did nothing. At 12:30:00 UTC pg_cron ran (`succeeded`) and within seconds the inbox held all three (`reminder`, `reminder`, `task_due`), the one-time reminder was marked fired, the daily reminder moved to 12:30 the next day, and the live channel delivered the changes to the connected client. No Render, no browser tab.
+
+### Test results (local)
+Frontend unit 79/79; backend `sql-scheduler` 7/7 (SQL recurrence identical to the JavaScript on all 500+ shared fixture cases), `pushworker` 13/13, `pushsender` 5/5, `realtime-notifications` 14/14, `push-endpoints` 2/2, `db-rls` 14/14, `backup-restore` 7/7. Browser (fake Supabase): linked task opens in place on Reminders and Notifications with Save/Cancel/Close and scroll position kept; popup on another page; badge; no duplicate popup when the event is delivered twice; popup with permission denied; missed notification waiting; popup through the fallback refresh when live updates are down. The full browser suite was still running when this was committed (the first 36 tests had passed, none had failed); the final count is added in the next update.
+
+### Not done / not verified
+- **Device (push) delivery is not working yet and I have not seen it work**, because two things only you can do are missing: (1) set `VITE_VAPID_PUBLIC_KEY` in Vercel and redeploy; (2) set `DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `PUSH_WORKER_SECRET` and `CORS_ORIGIN=https://manolipi.vercel.app` on Render, and run `database/optional/scheduler.sql` (it makes pg_cron call Render every minute to send pushes). Then follow the real-device checklist in section 11.
+- Pushes while the browser tab is closed or minimised, expired-subscription clean-up and the Send test button end to end against a real push service: covered by tests with a fake push service only.
+- With Render asleep, in-app notifications are unaffected (they no longer use Render); the first push after a sleep can be delayed by the cold start (30–60 s).
+- A reminder created for 1–2 minutes ahead appears within about a minute after it is due (scheduler granularity is one minute).
+- DST edge cases (a wall-clock time that does not exist or repeats) follow Postgres rules; India has no DST and is unaffected.

@@ -26,7 +26,7 @@ export function Dialog({ open, onClose, title, description, children, footer, wi
     const previous = document.activeElement as HTMLElement | null
     const node = ref.current
     const first = node?.querySelector<HTMLElement>('[data-autofocus]') ?? node?.querySelector<HTMLElement>(FOCUSABLE)
-    first?.focus()
+    first?.focus({ preventScroll: true }) // opening a window must not move the page behind it
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
@@ -48,7 +48,7 @@ export function Dialog({ open, onClose, title, description, children, footer, wi
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
-      previous?.focus?.()
+      previous?.focus?.({ preventScroll: true })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])

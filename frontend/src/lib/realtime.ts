@@ -103,8 +103,7 @@ async function flush() {
     if (active !== ctx) return
     const before = new Set(getState().notifications.map((n) => n.id))
     await applyRemoteChanges(ch, ctx.userId)
-    const fresh = getState().notifications.filter((n) => n.delivery === 'server' && !before.has(n.id) && !n.seenAt && n.state === 'delivered')
-    if (fresh.length) newNotificationListeners.forEach((l) => l(fresh))
+    announce(before)
   } catch {
     scheduleResync(3000) // reading failed (network): catch up with one full read shortly
   }
@@ -115,7 +114,7 @@ function scheduleResync(ms: number) {
   resyncTimer = window.setTimeout(() => {
     const ctx = active
     if (!ctx) return
-    resync(ctx.userId).catch(() => scheduleResync(Math.min(60_000, ms * 2)))
+    refresh(ctx.userId).catch(() => scheduleResync(Math.min(60_000, ms * 2)))
   }, ms)
 }
 
@@ -131,13 +130,29 @@ const startPolling = () => {
     if (!ctx) return stopPolling()
     if (document.visibilityState !== 'visible' || navigator.onLine === false) return
     // While live this is only a slow safety net (a broadcast can be dropped by the service without the socket noticing).
-    if (state !== 'live' || ++liveTicks % 6 === 0) void resync(ctx.userId).catch(() => {})
+    if (state !== 'live' || ++liveTicks % 6 === 0) void refresh(ctx.userId).catch(() => {})
   }, 20_000)
 }
 let liveTicks = 0
 const stopPolling = () => { window.clearInterval(pollTimer); pollTimer = undefined }
 
 let lastIssue = ''
+
+/** Notifications already announced with an in-app popup, so the same one never pops up twice (events and refreshes can both see it). */
+const announced = new Set<string>()
+function announce(before: Set<string>) {
+  const fresh = getState().notifications.filter((n) => n.delivery === 'server' && !n.seenAt && n.state === 'delivered' && !before.has(n.id) && !announced.has(n.id))
+  if (!fresh.length) return
+  for (const n of fresh) announced.add(n.id)
+  newNotificationListeners.forEach((l) => l(fresh))
+}
+/** A full refresh that also announces notifications that arrived since the last one (used by the fallback polling and reconnects). */
+async function refresh(userId: string): Promise<boolean> {
+  const before = new Set(getState().notifications.map((n) => n.id))
+  const ok = await resync(userId)
+  announce(before)
+  return ok
+}
 /** Reported once per distinct reason, so a failing join leaves a clear trace in the console instead of a silent loop. */
 const reportIssue = (topic: string, status: string, err?: Error) => {
   const msg = `${topic.split(':')[0]} channel ${status}${err?.message ? `: ${err.message}` : ''}`
@@ -194,7 +209,7 @@ async function open(ctx: { workspaceId: string; userId: string }, rebuild = fals
 
 function close() {
   active = null
-  window.clearTimeout(rebuildTimer); window.clearTimeout(flushTimer); window.clearTimeout(resyncTimer); stopPolling(); lastIssue = ''
+  window.clearTimeout(rebuildTimer); window.clearTimeout(flushTimer); window.clearTimeout(resyncTimer); stopPolling(); lastIssue = ''; announced.clear()
   flushTimer = undefined
   batcher = new EventBatcher(CLIENT_ID)
   everLive = false

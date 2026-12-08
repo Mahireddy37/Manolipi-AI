@@ -13,6 +13,7 @@ import { REPEAT_LABEL } from '../../data/schedule'
 import { formatInstant } from '../../data/time'
 import type { Reminder } from '../../data/types'
 import { ReminderFormDialog } from './ReminderFormDialog'
+import { TaskFormDialog } from '../tasks/TaskFormDialog'
 import { serverNotifications } from '../../lib/inbox'
 
 export function RemindersPage() {
@@ -25,6 +26,9 @@ export function RemindersPage() {
   const [editing, setEditing] = useState<Reminder | null>(null)
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<Reminder | null>(null)
+  // The linked task opens as a window on this page (the URL stays /reminders); it is the same Task Details component as on Tasks.
+  const [taskId, setTaskId] = useState<string | null>(null)
+  const viewTask = taskId ? ws.tasks.find((t) => t.id === taskId) ?? null : null
 
   useEffect(() => {
     if (focus) document.getElementById(`rem-${focus}`)?.scrollIntoView({ block: 'center' })
@@ -48,6 +52,8 @@ export function RemindersPage() {
     if (r.disabledByTask) return <Badge tone="amber" title="Paused automatically because its task was completed">Paused · task completed</Badge>
     if (!r.enabled) return <Badge>Off</Badge>
     if (!r.nextFireAt) return <Badge tone="neutral">{r.repeat === 'none' ? 'Fired' : 'Finished'}</Badge>
+    // Due time passed but the scheduler has not processed it yet (it runs every minute): say so instead of "Scheduled".
+    if (live && Date.parse(r.nextFireAt) < Date.now() - 2 * 60_000) return <Badge tone="amber" title="The scheduled time has passed and the reminder is waiting to be processed">Due · processing</Badge>
     return <Badge tone="green">Scheduled</Badge>
   }
 
@@ -70,12 +76,14 @@ export function RemindersPage() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{r.title}</p>
                 <p className="mt-0.5 text-xs text-muted">
-                  {r.nextFireAt ? `Next: ${formatInstant(r.nextFireAt, r.timezone)}` : 'No upcoming occurrence'} · {REPEAT_LABEL[r.repeat]} · {r.timezone} · {r.channel === 'in_app' ? 'In-app (simulated)' : 'Browser (demo)'}
+                  {r.nextFireAt ? `Next: ${formatInstant(r.nextFireAt, r.timezone)}` : 'No upcoming occurrence'} · {REPEAT_LABEL[r.repeat]} · {r.timezone} · {live ? 'In-app notification' : r.channel === 'in_app' ? 'In-app (simulated)' : 'Browser (demo)'}
                 </p>
                 <p className="mt-0.5 text-xs">
                   {status(r)}{' '}
-                  {(r.taskId || r.noteId || r.eventId) && <Link to={reminderLink(r)} className="ml-1 text-primary hover:underline">Open linked {r.taskId ? 'task' : r.noteId ? 'note' : 'event'}</Link>}
+                  {r.taskId && ws.tasks.some((t) => t.id === r.taskId) && <button type="button" onClick={() => setTaskId(r.taskId)} className="ml-1 cursor-pointer text-primary hover:underline">Open linked task</button>}
+                  {!r.taskId && (r.noteId || r.eventId) && <Link to={reminderLink(r)} className="ml-1 text-primary hover:underline">Open linked {r.noteId ? 'note' : 'event'}</Link>}
                 </p>
+                {r.taskId && ws.tasks.find((t) => t.id === r.taskId) && (() => { const t = ws.tasks.find((x) => x.id === r.taskId)!; return <p className="mt-0.5 text-xs text-muted">Task: {t.title} · {t.status === 'completed' ? 'completed' : t.dueDate ? `due ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ''}` : 'no due date'}</p> })()}
               </div>
               <div className="w-28"><Toggle checked={r.enabled} onChange={(v) => setReminderEnabled(r.id, v)} label="Enabled" /></div>
               <IconButton label={`Edit reminder ${r.title}`} onClick={() => setEditing(r)}><Pencil size={16} /></IconButton>
@@ -85,6 +93,7 @@ export function RemindersPage() {
         </ul>
       )}
 
+      <TaskFormDialog open={!!viewTask} task={viewTask} onClose={() => setTaskId(null)} />
       <ReminderFormDialog open={creating} onClose={() => setCreating(false)} />
       <ReminderFormDialog open={!!editing} onClose={() => setEditing(null)} initial={editing ?? undefined} />
       <ConfirmDialog open={!!deleting} danger title="Delete reminder?" confirmLabel="Delete" message={`“${deleting?.title}” will be removed.`} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) deleteReminder(deleting.id); setDeleting(null) }} />

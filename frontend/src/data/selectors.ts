@@ -101,3 +101,7 @@ export function noteLink(noteId: string, blockId?: string | null, q?: string): s
 export function taskLink(taskId: string): string {
   return `/tasks/all?task=${taskId}`
 }
+/** The task a notification or reminder link points to, so it can be opened in place instead of navigating away. */
+export function taskIdFromLink(link: string | null | undefined): string | null {
+  return /^\/tasks\/all\?task=([^&#]+)/.exec(link ?? '')?.[1] ?? null
+}

@@ -36,7 +36,7 @@ create or replace function realtime.topic() returns text language sql stable as 
 `
 
 /** Boots a fresh database with the schema and every migration applied (same order as scripts/migrate.js). */
-export async function bootDb({ migrations = ['001_ai_conversations.sql', '002_calendar_holidays.sql', '003_harden_grants.sql', '004_push.sql', '005_realtime.sql', '006_notifications.sql'] } = {}) {
+export async function bootDb({ migrations = ['001_ai_conversations.sql', '002_calendar_holidays.sql', '003_harden_grants.sql', '004_push.sql', '005_realtime.sql', '006_notifications.sql', '007_sql_scheduler.sql'] } = {}) {
   const db = new PGlite({ extensions: { pg_trgm } })
   await db.exec(STUB)
   await db.exec(await readFile(resolve(DB, 'schema.sql'), 'utf8'))
