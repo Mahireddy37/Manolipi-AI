@@ -73,9 +73,9 @@ test.describe('notification details open in place', () => {
     expect(new URL(page.url()).pathname).toBe('/notifications')
   })
 
-  test('Snooze, Mark seen and Dismiss still work and never open the modal or navigate', async ({ page }) => {
+  test('Snooze, Mark as read and Dismiss still work and never open the modal or navigate', async ({ page }) => {
     const row = page.getByRole('listitem').filter({ hasText: 'Test notification' })
-    await row.getByRole('button', { name: 'Mark seen' }).click()
+    await row.getByRole('button', { name: 'Mark as read' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await row.getByRole('button', { name: 'Dismiss' }).click()
     await expect(page.getByRole('listitem').filter({ hasText: 'Test notification' })).toHaveCount(0)
