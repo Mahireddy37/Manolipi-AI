@@ -34,6 +34,15 @@ describe('mergeWorkspace', () => {
   })
 })
 
+describe('edited legacy fixtures survive a database round trip', () => {
+  it("a newer database row keeps the browser copy's higher revision, so the edited demo note is not removed", () => {
+    const local: WorkspaceState = { ...createEmptyState(), notes: [note('note-python', { title: 'Python study plan', revision: 4 })] }
+    const remote = { ...emptyRemote(), notes: [note('db-note-python', { title: 'Python study plan', revision: 1, updatedAt: '2026-03-01T00:00:00Z' })] }
+    const out = removeUntouchedSeed(mergeWorkspace(local, remote, dbOf))
+    expect(out.notes.map((n) => [n.id, n.revision])).toEqual([['note-python', 4]])
+  })
+})
+
 describe('removeUntouchedSeed', () => {
   it('removes only untouched legacy fixtures', () => {
     const s: WorkspaceState = { ...createEmptyState(), notes: [note('note-welcome', { title: 'Welcome to MindFlow AI' }), note('note-python', { title: 'Python study plan', revision: 3 }), note(U1, { title: 'mine' })], tasks: [task('task-seed-today', { title: 'Plan the week', status: 'in_progress' }), task('task-seed-overdue', { title: 'Send weekly status update', status: 'completed' })] }

@@ -40,7 +40,9 @@ export function mergeWorkspace(local: AppState, remote: Remote, dbOf: (localId: 
   }
 
   const folders = merge(local.folders, remote.folders, (r) => ({ ...r, id: mine(r.id), parentId: fid(r.parentId) }))
-  const notes = merge(local.notes, remote.notes, (r) => ({ ...r, id: mine(r.id), folderId: fid(r.folderId) }), (l, r) => (l.updatedAt > r.updatedAt ? l : r))
+  // The mirror does not upload the browser's revision counter, so a row it wrote reads back as revision 1. Keep the higher
+  // count: an edited note must never look untouched (removeUntouchedSeed would otherwise delete an edited demo note).
+  const notes = merge(local.notes, remote.notes, (r) => ({ ...r, id: mine(r.id), folderId: fid(r.folderId) }), (l, r) => (l.updatedAt > r.updatedAt ? l : { ...r, revision: Math.max(l.revision, r.revision) }))
   const tasks = merge(local.tasks, remote.tasks, (r) => ({ ...r, id: mine(r.id), noteId: fid(r.noteId), subtasks: r.subtasks.map((s) => ({ ...s, id: mine(s.id) })) }))
   const events = merge(local.events, remote.events, (r) => ({ ...r, id: mine(r.id) }))
   const reminders = merge(local.reminders, remote.reminders, (r) => ({ ...r, id: mine(r.id), taskId: fid(r.taskId), noteId: fid(r.noteId), eventId: fid(r.eventId) }))

@@ -1,5 +1,5 @@
 // Deployment routing is configuration, so it is pinned by tests: a deep link such as /auth/confirm must reach index.html
-// (Vercel's own 404 otherwise), the service worker must stay cacheable-never, and production auth links must never use localhost.
+// (Vercel's own 404 otherwise; it gets the app shell, "/" the prerendered landing page), the service worker must stay cacheable-never, and production auth links must never use localhost.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -19,10 +19,16 @@ describe('Vercel SPA routing', () => {
   })
   for (const [name, cfg] of Object.entries(configs) as [string, { rewrites: { source: string; destination: string }[]; headers: { source: string; headers: { key: string; value: string }[] }[] }][]) {
     describe(name, () => {
-      it('rewrites every application route (and a deep link) to index.html', () => {
-        const rw = cfg.rewrites.find((r) => r.destination === '/index.html')!
+      it('serves the prerendered landing page at "/" and the app shell for every application route (and a deep link)', () => {
+        // Vercel serves files before rewrites, so the most specific rewrite must come first.
+        expect(cfg.rewrites[0]).toEqual({ source: '/', destination: '/index.html' })
+        const rw = cfg.rewrites.find((r) => r.destination === '/app.html')!
         expect(rw).toBeTruthy()
-        for (const r of [...routes, '/', '/auth/confirm', '/notes/3f6c2b0e-0000-4000-8000-000000000000', '/tasks/today']) expect(matches(rw.source, concrete(r)), r).toBe(true)
+        for (const r of [...routes, '/auth/confirm', '/notes/3f6c2b0e-0000-4000-8000-000000000000', '/tasks/today']) expect(matches(rw.source, concrete(r)), r).toBe(true)
+      })
+      it('caches hashed build assets for a year and makes HTML revalidate, so a deploy reaches users at once', () => {
+        expect(cfg.headers.find((h) => h.source === '/assets/(.*)')!.headers).toContainEqual({ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' })
+        expect(cfg.headers.find((h) => h.source === '/')!.headers).toContainEqual({ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' })
       })
       it('keeps the service worker uncached so a new version always reaches users', () => {
         expect(cfg.headers.find((h) => h.source === '/sw.js')!.headers).toContainEqual({ key: 'Cache-Control', value: 'no-cache' })
@@ -41,7 +47,8 @@ describe('Vercel SPA routing', () => {
   })
   it('public/sw.js is a real file (served before any rewrite) and the Netlify-style fallback is kept for other hosts', () => {
     expect(read('public/sw.js')).toMatch(/addEventListener\('push'/)
-    expect(read('public/_redirects')).toMatch(/\/\*\s+\/index\.html\s+200/)
+    expect(read('public/_redirects')).toMatch(/^\/\s+\/index\.html\s+200$/m)
+    expect(read('public/_redirects')).toMatch(/^\/\*\s+\/app\.html\s+200$/m)
   })
 })
 

@@ -422,7 +422,7 @@ npm install
 npm run dev              # http://localhost:5173
 npm run typecheck
 npm test                 # vitest
-npm run build            # tsc --noEmit && vite build
+npm run build            # typecheck, vite build, then prerender the landing page into dist/index.html
 npm run preview
 ```
 
@@ -469,7 +469,7 @@ Deployment configuration (Dockerfiles, CI, hosting manifests) is **not included*
 
 1. **Database:** create a Supabase project, apply `database/schema.sql`, run `npm run migrate`, and optionally `npm run import:holidays`.
 2. **Backend:** run `npm start` on any Node 20.6+ host with the environment variables above. Set `CORS_ORIGIN` to your frontend's origin and `PORT` as required.
-3. **Frontend:** run `npm run build` in `frontend/` and serve the `dist/` output from any static host. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_API_BASE_URL` at build time.
+3. **Frontend:** run `npm run build` in `frontend/` and serve the `dist/` output from any static host. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_API_BASE_URL` at build time. Serve `dist/index.html` (the prerendered public landing page) at `/` and `dist/app.html` (the app shell) for every other path; `vercel.json` and `frontend/public/_redirects` already do this. The landing page loads no auth code and calls neither Supabase nor the backend, so it stays up while the backend sleeps.
 4. Provide secrets through your host's secret manager, never through committed files.
 
 ## Current Limitations and Future Enhancements

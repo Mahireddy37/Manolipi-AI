@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss(), csp(env)],
     server: { port: 5173, host: 'localhost' },
     preview: { port: 4173, host: 'localhost' },
+    // The manifest tells scripts/prerender.mjs which chunks app.html should preload; it removes the file afterwards.
+    build: { manifest: true },
     test: { environment: 'node', include: ['src/**/*.test.ts'] },
   }
 })

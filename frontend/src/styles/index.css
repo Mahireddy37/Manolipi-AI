@@ -114,6 +114,9 @@ html {
 html[data-theme='dark'] {
   color-scheme: dark;
 }
+/* Set by index.html's boot script for a signed-in tab: hides the prerendered landing page until the app renders. */
+html.mf-app #root > .lp-root { display: none; }
+
 body {
   margin: 0;
   background: var(--bg);

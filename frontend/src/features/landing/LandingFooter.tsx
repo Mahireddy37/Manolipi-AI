@@ -21,7 +21,7 @@ export function LandingFooter() {
           <Soon>Terms and Conditions</Soon>
         </nav>
       </div>
-      <p className="mx-auto mt-10 max-w-6xl border-t border-line pt-6 text-xs text-muted">© {new Date().getFullYear()} MindFlow AI. All rights reserved.</p>
+      <p suppressHydrationWarning className="mx-auto mt-10 max-w-6xl border-t border-line pt-6 text-xs text-muted">© {new Date().getFullYear()} MindFlow AI. All rights reserved.</p>
     </footer>
   )
 }

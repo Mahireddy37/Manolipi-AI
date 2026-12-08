@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, type SyntheticEvent } from 'react'
+import { loadApp } from '../../app/loadApp'
 import './landing.css'
 import { AssistantShowcase } from './AssistantShowcase'
 import { Faq } from './Faq'
@@ -30,8 +31,12 @@ export function LandingPage() {
     return () => { document.title = prevTitle; if (created) meta!.remove(); else meta!.content = prevDesc }
   }, [])
 
+  // Nothing from the signed-in app loads with this page. When the visitor points at, focuses or touches a Sign in /
+  // Get started link, fetch that chunk so the next page opens without waiting (still no auth or backend call).
+  const warm = (e: SyntheticEvent) => { if ((e.target as Element).closest?.('a[href="/login"], a[href="/register"]')) void loadApp().catch(() => undefined) }
+
   return (
-    <div className="lp-root min-h-screen bg-bg text-ink">
+    <div className="lp-root min-h-screen bg-bg text-ink" onPointerOver={warm} onFocus={warm} onTouchStart={warm}>
       <a href="#main" className="sr-only-focusable fixed left-3 top-3 z-50 rounded-md bg-primary px-3 py-1.5 text-sm text-white">Skip to content</a>
       <LandingNav mode={mode} onToggleTheme={toggle} />
       <main id="main">

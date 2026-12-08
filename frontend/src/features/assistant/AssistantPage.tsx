@@ -9,7 +9,7 @@ import { updateSettings } from '../../data/repository'
 import { clearRecentSelection, getPageContext, getRecentSelection } from '../../lib/assistantContext'
 import { toDbId } from '../../lib/dbIds'
 import { authConfigured } from '../../lib/supabase'
-import { flushSync, useSyncStatus } from '../../lib/workspaceSync'
+import { flushSync, useHydration, useSyncStatus } from '../../lib/workspaceSync'
 import { api, ApiError, streamChat, warmBackend, type ConversationDto, type MessageDto, type ProposalDto, type UiContext } from './api'
 import { HistoryPanel } from './HistoryPanel'
 import { MessageView } from './MessageView'
@@ -169,6 +169,10 @@ export function AssistantPage() {
 
   const activeTitle = convs.find((c) => c.id === activeId)?.title
   const blocked = disabled || needsConsent
+  // The account's saved settings replace the browser copy when the workspace finishes loading, so a consent given before
+  // that would be overwritten. Offer the button once the saved settings are in (or loading failed and the browser copy stands).
+  const hydration = useHydration()
+  const settingsLoaded = hydration === 'ready' || hydration === 'error'
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')
   const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id
   const scopeLabel = scopeKey === 'workspace' ? 'Entire workspace' : scopeKey === 'tasks' ? 'Tasks & calendar' : 'Selected note'
@@ -242,7 +246,7 @@ export function AssistantPage() {
           {needsConsent && live && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface2 px-3 py-2" role="region" aria-label="AI provider consent">
               <span className="min-w-0 flex-1">Allow the AI provider to process the notes, tasks and reminders relevant to your questions? Change anytime in Settings → AI privacy.</span>
-              <Button variant="primary" size="sm" onClick={() => { updateSettings({ aiCloudConsent: true }); void flushSync() }}>Allow and continue</Button>
+              <Button variant="primary" size="sm" disabled={!settingsLoaded} onClick={() => { updateSettings({ aiCloudConsent: true }); void flushSync() }}>Allow and continue</Button>
             </div>
           )}
         </div>

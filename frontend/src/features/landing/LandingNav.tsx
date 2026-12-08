@@ -42,7 +42,7 @@ export function LandingNav({ mode, onToggleTheme }: { mode: 'light' | 'dark'; on
           ))}
         </ul>
         <div className="flex items-center gap-1.5">
-          <IconButton label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={onToggleTheme}>{dark ? <Sun size={18} /> : <Moon size={18} />}</IconButton>
+          <IconButton label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={onToggleTheme}>{/* Both icons ship in the prerendered markup; CSS shows the one for the current theme from the first frame. */}<Sun size={18} className="lp-icon-sun" /><Moon size={18} className="lp-icon-moon" /></IconButton>
           <Link to="/login" className="hidden h-9 items-center rounded-md px-3 text-sm font-medium text-ink transition-colors hover:bg-hover sm:inline-flex">Sign In</Link>
           <Link to="/register" className="hidden h-9 items-center rounded-md bg-primary px-3.5 text-sm font-medium text-white transition-colors hover:bg-primary-hover sm:inline-flex">Get Started</Link>
           <IconButton ref={toggleRef} label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="lp-mobile-menu" className="md:hidden" onClick={() => setOpen((o) => !o)}>

@@ -37,5 +37,8 @@ html:has(.lp-root) { scroll-behavior: smooth; scroll-padding-top: 5rem; }
 html[data-motion='reduce'] .lp-reveal { opacity: 1; transform: none; transition: none; }
 html[data-motion='reduce'] .lp-float, html[data-motion='reduce'] .lp-float-slow, html[data-motion='reduce'] .lp-drift { animation: none !important; }
 
+/* Theme toggle icon follows <html data-theme>, so the prerendered page shows the right one before scripts run. */
+[data-theme='dark'] .lp-icon-moon, :root:not([data-theme='dark']) .lp-icon-sun { display: none; }
+
 /* The app's dark-theme primary is a light blue, so white text on it is too faint; use a dark ink there (landing only). */
 [data-theme='dark'] .lp-root .bg-primary { color: #0e2237; }

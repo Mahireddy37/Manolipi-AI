@@ -101,8 +101,9 @@ test.describe('sessions', () => {
     sb.addUser('a@example.test')
     await login(page, 'a@example.test')
     sb.failAuthUser = true
-    await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (/^sb-.*auth-token/.test(k)) { const v = JSON.parse(sessionStorage.getItem(k)!); v.expires_at = 1; v.expires_in = 0; sessionStorage.setItem(k, JSON.stringify(v)) } })
+    // Revoke first: a background sync run may refresh the token the moment it looks expired, and that refresh must fail.
     sb.users.delete('a@example.test') // refresh with the old refresh token now fails too
+    await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (/^sb-.*auth-token/.test(k)) { const v = JSON.parse(sessionStorage.getItem(k)!); v.expires_at = 1; v.expires_in = 0; sessionStorage.setItem(k, JSON.stringify(v)) } })
     await page.reload()
     await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible() // signed out: the public landing page, no app data
     await page.goto('/notes')

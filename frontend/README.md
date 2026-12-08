@@ -14,7 +14,7 @@ npm run dev        # http://localhost:5173
 ```powershell
 npm run typecheck  # tsc --noEmit
 npm test           # vitest (time zones, recurrence, editor docs, demo AI, import validation)
-npm run build      # typecheck + production build into dist/
+npm run build      # typecheck + production build into dist/ (landing page prerendered into index.html, app shell in app.html)
 npm run preview    # serve the production build
 ```
 
