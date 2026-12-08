@@ -6,7 +6,7 @@ import { Field, Input, PasswordInput } from '../../components/ui/Form'
 import { Banner } from '../../components/ui/Display'
 import { useSession } from '../../data/hooks'
 import { supabase, authConfigured, initialLinkError, initialLinkHadToken, linkErrorMessage } from '../../lib/supabase'
-import { resendConfirmation, signOut, isNotConfirmed, NOT_CONFIRMED_MSG } from '../../lib/authSync'
+import { readyForSignIn, resendConfirmation, signedOutByUser, signOut, isNotConfirmed, NOT_CONFIRMED_MSG } from '../../lib/authSync'
 
 function AuthFrame({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
@@ -94,6 +94,7 @@ export function LoginPage() {
       return setAuthError('Sign-in is unavailable: Supabase is not configured.')
     }
     setBusy(true)
+    await readyForSignIn()
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
     setBusy(false)
     setPassword('') // never retained
@@ -149,6 +150,7 @@ export function RegisterPage() {
       return setAuthError('Registration is unavailable: Supabase is not configured.')
     }
     setBusy(true)
+    await readyForSignIn()
     const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: { name: name.trim() }, emailRedirectTo: window.location.origin + '/auth/confirm' } })
     setBusy(false)
     setPassword('')
@@ -333,6 +335,7 @@ export function UpdatePasswordPage() {
 export function RequireAuth({ children }: { children: ReactNode }) {
   const session = useSession()
   const loc = useLocation()
-  if (!session || session.demo) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
+  // After Sign out (including Back to a page they had open) the visitor goes to the public landing page; otherwise to Login.
+  if (!session || session.demo) return signedOutByUser() ? <Navigate to="/" replace /> : <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
   return <>{children}</>
 }

@@ -18,9 +18,11 @@ export async function login(page: Page, email: string, password = 'Password123!'
   await expect(page.getByRole('heading', { name: /good (morning|afternoon|evening)|welcome/i }).first()).toBeVisible()
 }
 
+/** Sign out lands on the public landing page at "/". */
 export async function signOut(page: Page) {
   await page.getByTitle('Sign out').click()
-  await expect(page).toHaveURL(/\/login$/)
+  await expect(page).toHaveURL(/localhost:4173\/$/)
+  await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible()
 }
 
 /** Creates a task through Quick Capture on the Dashboard (real UI path). */
