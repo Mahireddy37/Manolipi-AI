@@ -1,4 +1,4 @@
-# MindFlow AI — database design
+# Manolipi — database design
 
 Derived from the website in `frontend/` (React/Tiptap, state in `localStorage`) and clarified by the DPR.
 Nothing here was applied to a live database. The frontend was not modified.

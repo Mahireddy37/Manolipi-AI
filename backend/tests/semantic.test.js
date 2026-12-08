@@ -148,7 +148,7 @@ describe('data boundary and safety', () => {
   })
   it('no relevant records → nothing is invented', async () => {
     understand = u('gym membership number', ['gym', 'membership'])
-    answer = () => "I couldn't find this information in your MindFlow workspace."
+    answer = () => "I couldn't find this information in your Manolipi workspace."
     await ask(alice, 'gym membership numbr')
     assert.match(turn(), /no matching workspace records were found/)
   })

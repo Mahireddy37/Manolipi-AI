@@ -55,7 +55,7 @@ export function Shell() {
           <MenuIcon size={20} />
         </IconButton>
         <Logo size={22} />
-        <span className="text-sm font-semibold">MindFlow AI</span>
+        <span className="text-sm font-semibold">Manolipi</span>
       </header>
       {open && (
         <div className="fixed inset-0 z-50 md:hidden">

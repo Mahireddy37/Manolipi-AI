@@ -1,6 +1,6 @@
-# MindFlow AI — frontend (phase 1, demo mode)
+# Manolipi — frontend (phase 1, demo mode)
 
-React + TypeScript + Vite + Tailwind CSS v4 + Tiptap, built from the MindFlow AI DPR (v2.0). This phase covers the
+React + TypeScript + Vite + Tailwind CSS v4 + Tiptap, built from the Manolipi DPR (v2.0). This phase covers the
 **P0 frontend workflows** against browser-persisted demo data. There is no backend yet.
 
 ## Run

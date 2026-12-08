@@ -78,7 +78,7 @@ export function SettingsPage() {
           <div className="flex items-center justify-between gap-4 py-2">
             <div>
               <label htmlFor="theme-select" className="text-sm font-medium text-ink">Theme</label>
-              <p className="text-xs text-muted">Choose how MindFlow looks.</p>
+              <p className="text-xs text-muted">Choose how Manolipi looks.</p>
             </div>
             <div className="w-40 shrink-0">
               <Select id="theme-select" value={s.theme} onChange={(e) => updateSettings({ theme: e.target.value as typeof s.theme })}><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></Select>
@@ -119,11 +119,11 @@ export function SettingsPage() {
             <Button icon={<Download size={15} />} disabled={!selected} onClick={() => selected && download(`${safeName(selected.title)}.json`, JSON.stringify(selected, null, 2), 'application/json')}>JSON</Button>
           </div>
           <div className="flex flex-wrap gap-2 pt-1">
-            <Button icon={<Download size={15} />} onClick={() => download('mindflow-workspace.md', workspaceToMarkdown(ws), 'text/markdown')}>Export workspace (Markdown)</Button>
-            <Button icon={<Download size={15} />} onClick={() => download('mindflow-workspace.json', workspaceToJson(ws), 'application/json')}>Export workspace (JSON)</Button>
+            <Button icon={<Download size={15} />} onClick={() => download('manolipi-workspace.md', workspaceToMarkdown(ws), 'text/markdown')}>Export workspace (Markdown)</Button>
+            <Button icon={<Download size={15} />} onClick={() => download('manolipi-workspace.json', workspaceToJson(ws), 'application/json')}>Export workspace (JSON)</Button>
           </div>
           <div className="border-t border-line pt-3">
-            <input ref={file} type="file" accept="application/json,.json" aria-label="Choose a MindFlow JSON export to import" className="sr-only" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = '' }} />
+            <input ref={file} type="file" accept="application/json,.json" aria-label="Choose a Manolipi JSON export to import" className="sr-only" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = '' }} />
             <Button icon={<Upload size={15} />} onClick={() => file.current?.click()}>Import workspace JSON…</Button>
             {imported && (
               <div className="mt-3" role="status">

@@ -35,7 +35,7 @@ export function RemindersPage() {
     if ('Notification' in window) {
       if (Notification.permission === 'default') await Notification.requestPermission()
       if (Notification.permission === 'granted') {
-        try { new Notification('[Demo] MindFlow local test', { body: 'Simulated local test notification.' }); extra = ' A browser notification was also shown.' } catch { /* blocked */ }
+        try { new Notification('[Demo] Manolipi local test', { body: 'Simulated local test notification.' }); extra = ' A browser notification was also shown.' } catch { /* blocked */ }
       }
     }
     toast(`Local test notification added to your inbox.${extra}`)

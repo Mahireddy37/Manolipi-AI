@@ -42,7 +42,7 @@ describe('service worker', () => {
     await sw.run('push', pushEvent({ title: 'Evil', url: 'https://evil.example/phish' }))
     expect(sw.shown[0].opts).toMatchObject({ data: { url: '/reminders' } })
     await sw.run('push', { data: { json: () => { throw new Error('bad json') } } })
-    expect(sw.shown[1].title).toBe('MindFlow reminder')
+    expect(sw.shown[1].title).toBe('Manolipi reminder')
   })
   it('click focuses an open window and navigates, or opens a new one', async () => {
     const focus = vi.fn(async () => {}), navigate = vi.fn(async () => {})

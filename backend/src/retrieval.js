@@ -10,7 +10,7 @@ import { correctWord, editDistance, pickBlocks, rankItems, scoreRecord, vocabula
 const STOP = new Set(('a an the and or of to in on at is are was were be do does did what which who how when where why my me i you it this that for with about from by as can could should ' +
   'would tell show give any there their our your have has had not no please note notes task tasks find summarize summary list all get make create need want know see look ' +
   'today tomorrow week month day daily weekly monthly pending overdue due soon upcoming discuss discussed compare between across over under into than then them they what\'s ' +
-  'workspace minflow mindflow information info details detail related regarding using use also just some more most much many very ' +
+  'workspace manolipi minflow mindflow information info details detail related regarding using use also just some more most much many very ' +
   'next nearest upcoming coming festival festivals holiday holidays public gazetted yesterday report prepare plan schedule').split(' '))
 
 export function keywords(q) {
@@ -29,7 +29,7 @@ export function detectIntent(q) {
     yesterday,
     report,
     slots: has(/free (time|slot|window)|find (a |me )?(time|slot)|when (can|should|could) i (do|work|schedule|finish|fit|start)|suggest.{0,20}(time|slot)|best time|fit .{0,25}(in|into) my (day|week|schedule)|time.?block|available (time|slot)|am i free|plan my (day|week|schedule)|schedule my (tasks|work)|pending tasks.{0,30}(schedule|plan)|(schedule|plan).{0,30}pending tasks/),
-    help: has(/how (do|can|to|would|should) (i|we|you)|how to\b|where (do|can|is|are) (i|the)|what (features|can you do|can mindflow|is mindflow|does mindflow)|which features|features (are )?available|\bfeatures\b|user guide|tutorial|walk me through|explain (how|the) /),
+    help: has(/how (do|can|to|would|should) (i|we|you)|how to\b|where (do|can|is|are) (i|the)|what (features|can you do|can manolipi|is manolipi|does manolipi|can mindflow|is mindflow|does mindflow)|which features|features (are )?available|\bfeatures\b|user guide|tutorial|walk me through|explain (how|the) /),
     conflicts: has(/conflict|overlap|clash|double.?book|am i free|free (time|slot)|available (time|slot)|busy/),
     notesWindow: has(/notes?\b.{0,30}\b(this|last|past) (week|month)|notes? (from|of|in|on|since) (today|yesterday)|recent(ly)? (notes?|edited|updated)|latest notes?|new notes?/),
     publicOnly: has(/public holiday|gazetted|national holiday|bank holiday|day off|off day/),
@@ -316,7 +316,7 @@ export async function retrieve({ db: rawDb, ctx, question, scope, uiContext, con
   if (intent.help) {
     const secs = pickGuide(question)
     if (secs.length) {
-      b.section('MINDFLOW PRODUCT GUIDE (documentation, not user data)')
+      b.section('MANOLIPI PRODUCT GUIDE (documentation, not user data)')
       for (const g of secs) b.add('K', g.id, 'guide', `GUIDE "${g.title}"`, g.text, { id: g.id, title: g.title, snippet: oneLine(g.text, 140) })
     }
   }

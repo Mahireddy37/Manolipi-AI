@@ -1,4 +1,4 @@
-# MindFlow AI backend (assistant)
+# Manolipi backend (assistant)
 
 Zero-dependency Node service (`node:http`) that holds the LLM key and answers questions from the signed-in user's own
 Supabase rows. Frontend -> `VITE_API_BASE_URL` (default `http://localhost:8000`).

@@ -38,7 +38,7 @@ export function AssistantShowcase() {
             </div>
             <div className="rounded-2xl bg-sidebar p-4 shadow-[0_0_0_1px_var(--border)] sm:p-6 lg:col-span-3">
               <div className="mb-4 flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 text-sm font-medium"><Sparkles size={16} className="text-primary" aria-hidden="true" />MindFlow Assistant</span>
+                <span className="flex items-center gap-2 text-sm font-medium"><Sparkles size={16} className="text-primary" aria-hidden="true" />Manolipi Assistant</span>
                 <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs text-ink">Demonstration</span>
               </div>
               <div className="min-h-64 space-y-4 text-sm" aria-live="polite">

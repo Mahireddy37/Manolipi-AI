@@ -72,7 +72,7 @@ export function NotificationsPage() {
         subtitle="Your inbox of reminders. Delivery is tracked separately from whether you have seen it."
         actions={<><Button onClick={markAllNotificationsSeen}>Mark all seen</Button>{dismissed > 0 && <Button variant="ghost" onClick={clearDismissedNotifications}>Clear {dismissed} dismissed</Button>}</>}
       />
-      <div className="mb-5"><Banner tone="blush">Notifications here are <strong>simulated</strong> and appear only while MindFlow is open. Provider acceptance and real device delivery are not measured in this phase.</Banner></div>
+      <div className="mb-5"><Banner tone="blush">Notifications here are <strong>simulated</strong> and appear only while Manolipi is open. Provider acceptance and real device delivery are not measured in this phase.</Banner></div>
 
       {active.length === 0 ? (
         <div className="rounded-xl border border-line"><EmptyState icon={<Inbox size={24} />} message="Nothing here. Create a reminder or send a local test notification from the Reminders page." action={<Link to="/reminders" className="text-sm font-medium text-primary hover:underline">Go to Reminders</Link>} /></div>

@@ -33,7 +33,7 @@ export function Hero() {
           <Link to="/register" className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-6 text-base font-medium text-white transition-all hover:bg-primary-hover hover:shadow-lg sm:w-auto">
             Get Started Free <ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </Link>
-          <a href="#preview" className="inline-flex h-12 w-full items-center justify-center rounded-lg bg-surface2 px-6 text-base font-medium text-ink transition-colors hover:bg-hover sm:w-auto">Explore MindFlow</a>
+          <a href="#preview" className="inline-flex h-12 w-full items-center justify-center rounded-lg bg-surface2 px-6 text-base font-medium text-ink transition-colors hover:bg-hover sm:w-auto">Explore Manolipi</a>
         </div>
       </div>
     </section>

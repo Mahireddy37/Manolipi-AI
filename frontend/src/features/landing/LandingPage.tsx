@@ -13,7 +13,7 @@ import { ProductPreview } from './ProductPreview'
 import { useLandingTheme } from './useLandingTheme'
 import { WhyMindFlow } from './WhyMindFlow'
 
-const TITLE = 'MindFlow AI: your AI-powered productivity workspace'
+const TITLE = 'Manolipi: your AI-powered productivity workspace'
 const DESCRIPTION = 'Notes, tasks, reminders, a calendar and an AI assistant that answers from your own data, together in one workspace.'
 
 /** The signed-out home page. Signed-in users never see it: "/" is their dashboard. */

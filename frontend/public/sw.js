@@ -1,4 +1,4 @@
-// MindFlow service worker: shows reminder notifications pushed by the backend worker while the app tab is closed.
+// Manolipi service worker: shows reminder notifications pushed by the backend worker while the app tab is closed.
 // It caches nothing (no offline mode), so it can never serve stale app code or another account's data.
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
@@ -6,7 +6,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 self.addEventListener('push', (event) => {
   let data = {}
   try { data = event.data ? event.data.json() : {} } catch { /* malformed payload: show a generic reminder */ }
-  const title = typeof data.title === 'string' && data.title ? data.title.slice(0, 200) : 'MindFlow reminder'
+  const title = typeof data.title === 'string' && data.title ? data.title.slice(0, 200) : 'Manolipi reminder'
   const url = typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/reminders'
   event.waitUntil((async () => {
     // The open, visible app already shows its own in-app alert: don't notify twice.

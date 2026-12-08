@@ -4,13 +4,13 @@ import { Reveal, SectionHead } from './Reveal'
 
 // Answers describe what the app does today (see the README's "Implemented" list). No pricing, security or roadmap promises beyond that.
 const FAQS = [
-  { q: 'What is MindFlow?', a: 'MindFlow is a personal productivity workspace that brings notes, tasks, reminders, a calendar and an AI assistant into one app, with a dashboard that shows what matters today.' },
+  { q: 'What is Manolipi?', a: 'Manolipi is a personal productivity workspace that brings notes, tasks, reminders, a calendar and an AI assistant into one app, with a dashboard that shows what matters today.' },
   { q: 'How does the AI assistant work?', a: 'You ask questions in plain language and it answers from your own notes, tasks, events, reminders and earlier conversations, with source references. It can suggest new tasks and reminders, but nothing is created until you confirm. Settings let you control what the assistant is allowed to use, including excluding individual notes.' },
   { q: 'Can I manage notes, tasks, and reminders together?', a: 'Yes. Tasks can have linked reminders, checklist items in a note can be turned into tasks, and everything shows up on your calendar, dashboard and search.' },
   { q: 'Is my personal information secure?', a: 'You sign in with an email and password, and new accounts confirm their email address. Each account has its own workspace, kept separate in the browser and in the database through row-level security, and the assistant only reads the account you are signed in to.' },
-  { q: 'Can I use MindFlow on mobile devices?', a: 'Yes. MindFlow is a web app with a layout that adapts to phones, tablets and desktops, so you can open it in your mobile browser. There is no separate native app.' },
+  { q: 'Can I use Manolipi on mobile devices?', a: 'Yes. Manolipi is a web app with a layout that adapts to phones, tablets and desktops, so you can open it in your mobile browser. There is no separate native app.' },
   { q: 'How do I get started?', a: 'Choose Get Started, create an account and confirm your email address. After you sign in you land on your dashboard, where you can capture a first note or task.' },
-  { q: 'Is MindFlow free to use?', a: 'This page does not list any pricing, and creating an account does not ask for payment details.' },
+  { q: 'Is Manolipi free to use?', a: 'This page does not list any pricing, and creating an account does not ask for payment details.' },
 ]
 
 export function Faq() {

@@ -7,7 +7,7 @@ test.describe('landing page', () => {
     await page.goto('/')
     await expect(page).toHaveURL(/localhost:4173\/$/)
     await expect(page.getByRole('heading', { level: 1, name: h1 })).toBeVisible()
-    for (const name of ['Everything you need. One intelligent workspace.', 'Your workspace. Now with intelligence.', 'Why MindFlow?', 'Frequently asked questions', 'A clearer mind starts with MindFlow.']) {
+    for (const name of ['Everything you need. One intelligent workspace.', 'Your workspace. Now with intelligence.', 'Why Manolipi?', 'Frequently asked questions', 'A clearer mind starts with Manolipi.']) {
       await expect(page.getByRole('heading', { name })).toBeAttached()
     }
     await expect(page.getByText('Preview · sample data only')).toBeVisible()
@@ -44,7 +44,7 @@ test.describe('landing page', () => {
     await page.getByRole('button', { name: /Switch to (dark|light) mode/ }).click()
     await expect(html).not.toHaveAttribute('data-theme', before ?? 'x')
 
-    const q = page.getByRole('button', { name: 'Is MindFlow free to use?' })
+    const q = page.getByRole('button', { name: 'Is Manolipi free to use?' })
     await expect(q).toHaveAttribute('aria-expanded', 'false')
     await q.click()
     await expect(q).toHaveAttribute('aria-expanded', 'true')

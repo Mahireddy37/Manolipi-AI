@@ -33,8 +33,8 @@ export function LandingNav({ mode, onToggleTheme }: { mode: 'light' | 'dark'; on
   return (
     <header className={`fixed inset-x-0 top-0 z-40 transition-[background-color,backdrop-filter,box-shadow] duration-300 ${scrolled || open ? 'bg-bg/80 shadow-[0_1px_0_var(--border)] backdrop-blur-md' : 'bg-transparent'}`}>
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-        <a href="#top" className="flex items-center gap-2 rounded-md" aria-label="MindFlow AI, back to top">
-          <Logo size={28} /><span className="text-base font-semibold tracking-tight">MindFlow AI</span>
+        <a href="#top" className="flex items-center gap-2 rounded-md" aria-label="Manolipi, back to top">
+          <Logo size={28} /><span className="text-base font-semibold tracking-tight">Manolipi</span>
         </a>
         <ul className="hidden items-center gap-1 md:flex">
           {links.map((l) => (

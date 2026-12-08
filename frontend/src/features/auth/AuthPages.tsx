@@ -12,7 +12,7 @@ function AuthFrame({ title, subtitle, children }: { title: string; subtitle: str
   return (
     <div className="flex min-h-screen items-center justify-center bg-sidebar px-4 py-10">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center gap-2"><Logo size={30} /><span className="text-lg font-semibold">MindFlow AI</span></div>
+        <div className="mb-6 flex items-center gap-2"><Logo size={30} /><span className="text-lg font-semibold">Manolipi</span></div>
         <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
           <h1 className="text-xl font-semibold">{title}</h1>
           <p className="mb-4 mt-1 text-sm text-muted">{subtitle}</p>
@@ -161,7 +161,7 @@ export function RegisterPage() {
   }
 
   return (
-    <AuthFrame title="Create your account" subtitle={'Create your MindFlow AI account.'}>
+    <AuthFrame title="Create your account" subtitle={'Create your Manolipi account.'}>
       {notice ? (
         <div role="status" className="space-y-3 text-sm">
           <p className="font-medium">{notice}</p>

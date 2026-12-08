@@ -13,10 +13,10 @@ const BENEFITS = [
 
 export function WhyMindFlow() {
   return (
-    <section id="about" aria-label="Why MindFlow" className="px-4 py-20 sm:px-6 sm:py-28">
+    <section id="about" aria-label="Why Manolipi" className="px-4 py-20 sm:px-6 sm:py-28">
       <div className="mx-auto max-w-6xl">
-        <SectionHead eyebrow="About" title="Why MindFlow?">
-          MindFlow is a personal productivity workspace that keeps everything you need to plan your day in one place.
+        <SectionHead eyebrow="About" title="Why Manolipi?">
+          Manolipi is a personal productivity workspace that keeps everything you need to plan your day in one place.
         </SectionHead>
         <ul className="mt-14 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
           {BENEFITS.map((b, i) => (

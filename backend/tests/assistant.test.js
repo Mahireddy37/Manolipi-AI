@@ -95,15 +95,15 @@ describe('product guide, holidays, conflicts, yesterday', () => {
     llmAnswer = () => 'Set Repeat to Daily, Weekdays, Weekly or Monthly [K1].'
     const r = await ask(alice, 'How do I create a recurring reminder?')
     const turn = lastTurn()
-    assert.match(turn, /MINDFLOW PRODUCT GUIDE/)
+    assert.match(turn, /MANOLIPI PRODUCT GUIDE/)
     assert.match(turn, /Weekdays, Weekly or Monthly/)
     assert.doesNotMatch(turn, /API sprint meeting|Submit API report/, 'a pure how-to question fetches no private data')
     assert.deepEqual(r.done.message.sources.map((s) => s.kind), ['guide'])
   })
   it('lists features from the overview section', async () => {
     llmAnswer = () => 'ok'
-    await ask(alice, 'What features are available in MindFlow?')
-    assert.match(lastTurn(), /What MindFlow can do/)
+    await ask(alice, 'What features are available in Manolipi?')
+    assert.match(lastTurn(), /What Manolipi can do/)
   })
   it('shares holiday records with every user but filters to public holidays when asked', async () => {
     const soon = (n) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10)

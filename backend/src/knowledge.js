@@ -4,9 +4,9 @@
 export const APP_GUIDE = [
   {
     id: 'overview',
-    title: 'What MindFlow can do',
-    keywords: ['feature', 'features', 'available', 'mindflow', 'what can', 'modules', 'overview', 'everything'],
-    text: 'MindFlow is a personal productivity workspace with: Dashboard (greeting, Quick Capture, upcoming events and holidays, tasks), Notes (rich-text notes with folders, tags, pin, favorite, archive and trash), Tasks (status, priority, due date and time, tags, subtasks, linked reminders), Calendar (Month, Week, Day and Agenda views for events, tasks, reminders, public holidays and festivals), Reminders (one-time or repeating), Notifications (in-app inbox), AI Assistant (questions about your own data, plus proposals for new tasks and reminders that you confirm), Search (Ctrl+K) and Settings (profile, time zone, theme, accessibility, AI privacy, export and import).',
+    title: 'What Manolipi can do',
+    keywords: ['feature', 'features', 'available', 'manolipi', 'mindflow', 'what can', 'modules', 'overview', 'everything'],
+    text: 'Manolipi is a personal productivity workspace with: Dashboard (greeting, Quick Capture, upcoming events and holidays, tasks), Notes (rich-text notes with folders, tags, pin, favorite, archive and trash), Tasks (status, priority, due date and time, tags, subtasks, linked reminders), Calendar (Month, Week, Day and Agenda views for events, tasks, reminders, public holidays and festivals), Reminders (one-time or repeating), Notifications (in-app inbox), AI Assistant (questions about your own data, plus proposals for new tasks and reminders that you confirm), Search (Ctrl+K) and Settings (profile, time zone, theme, accessibility, AI privacy, export and import).',
   },
   {
     id: 'quick-capture',
@@ -36,7 +36,7 @@ export const APP_GUIDE = [
     id: 'reminders',
     title: 'Reminders and notifications',
     keywords: ['reminder', 'reminders', 'recurring', 'repeat', 'repeating', 'notification', 'notifications', 'alarm', 'snooze', 'daily', 'weekly', 'weekdays', 'monthly'],
-    text: 'Create a reminder from the Reminders page, the Calendar Create menu, a task, or the AI Assistant. A reminder has a label, date, time, time zone, repeat rule and delivery channel. To make a recurring reminder, set Repeat to Daily, Weekdays, Weekly or Monthly (default is none, which fires once). Reminders appear in the Notifications inbox, where you can mark them seen, snooze or dismiss them. Currently delivery is simulated: reminders are delivered in the app only while MindFlow is open; push notifications and background alarms are not available yet.',
+    text: 'Create a reminder from the Reminders page, the Calendar Create menu, a task, or the AI Assistant. A reminder has a label, date, time, time zone, repeat rule and delivery channel. To make a recurring reminder, set Repeat to Daily, Weekdays, Weekly or Monthly (default is none, which fires once). Reminders appear in the Notifications inbox, where you can mark them seen, snooze or dismiss them. Currently delivery is simulated: reminders are delivered in the app only while Manolipi is open; push notifications and background alarms are not available yet.',
   },
   {
     id: 'holidays',
@@ -77,7 +77,7 @@ export function pickGuide(question, max = 3) {
     for (const k of s.keywords) if (k.includes(' ') && q.includes(k)) score += 2
     return { s, score }
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score)
-  const broad = /\b(features?|what can (you|mindflow)|what is mindflow|everything|modules|overview|what does mindflow)\b/.test(q)
+  const broad = /\b(features?|what can (you|manolipi|mindflow)|what is (manolipi|mindflow)|everything|modules|overview|what does (manolipi|mindflow))\b/.test(q)
   const out = scored.slice(0, max).map((x) => x.s)
   if (broad && !out.some((s) => s.id === 'overview')) out.unshift(APP_GUIDE[0])
   return out.slice(0, max)

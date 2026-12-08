@@ -37,7 +37,7 @@ export function Sidebar({ onNavigate, collapsed = false, onToggle }: { onNavigat
   return (
     <div className={`flex h-full flex-col gap-3 overflow-y-auto overflow-x-hidden py-3 ${collapsed ? 'items-center px-2' : 'px-3'}`}>
       <div className={`flex items-center ${collapsed ? 'flex-col gap-2' : 'gap-2 px-1.5 pt-1'}`}>
-        {collapsed ? null : <><Logo /><span className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold tracking-tight text-ink">MindFlow AI</span></>}
+        {collapsed ? null : <><Logo /><span className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold tracking-tight text-ink">Manolipi</span></>}
         {onToggle && (
           <button type="button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} onClick={onToggle} className={iconBtn}>
             {collapsed ? <PanelLeftOpen size={19} strokeWidth={1.7} /> : <PanelLeftClose size={19} strokeWidth={1.7} />}

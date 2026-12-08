@@ -28,7 +28,7 @@ export function NoteEditorPage() {
   const [title, setTitle] = useState(note?.title ?? '')
 
   useEffect(() => { setTitle(note?.title ?? ''); setSave({ state: 'saved' }) }, [note?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { document.title = note ? `${note.title || 'Untitled'} · MindFlow AI` : 'MindFlow AI'; return () => { document.title = 'MindFlow AI' } }, [note])
+  useEffect(() => { document.title = note ? `${note.title || 'Untitled'} · Manolipi` : 'Manolipi'; return () => { document.title = 'Manolipi' } }, [note])
 
   if (!note) {
     return (

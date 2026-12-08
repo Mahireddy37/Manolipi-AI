@@ -12,7 +12,7 @@ export function HowItWorks() {
   const [ref, onScreen] = useOnScreen<HTMLOListElement>()
   const [active] = useStepper(STEPS.length, 2200, onScreen)
   return (
-    <section id="how-it-works" aria-label="How MindFlow works" className="bg-sidebar px-4 py-20 sm:px-6 sm:py-28">
+    <section id="how-it-works" aria-label="How Manolipi works" className="bg-sidebar px-4 py-20 sm:px-6 sm:py-28">
       <div className="mx-auto max-w-5xl">
         <SectionHead eyebrow="How It Works" title="From scattered thoughts to a clear day" />
         <ol ref={ref} className="relative mt-14 grid gap-10 md:grid-cols-3 md:gap-6">

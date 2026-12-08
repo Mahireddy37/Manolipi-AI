@@ -1,4 +1,4 @@
-# MindFlow AI
+# Manolipi
 
 A personal productivity workspace that combines **notes, tasks, reminders, a calendar with Indian public holidays and festivals, and an AI assistant** that answers questions from your own data.
 
@@ -33,7 +33,7 @@ A personal productivity workspace that combines **notes, tasks, reminders, a cal
 
 ## Overview
 
-MindFlow AI is a web application with three parts:
+Manolipi is a web application with three parts:
 
 - **Frontend:** a React single-page app with a rich-text notes editor, task management, reminders, a multi-view calendar, a notification inbox, search and settings.
 - **Backend:** a small Node.js HTTP service with no runtime dependencies. It powers the AI assistant, including streaming chat, conversation history and confirmation-gated proposals.
@@ -213,7 +213,7 @@ All files are in `backend/src/`.
 
 - Answers questions about the user's **notes, tasks, calendar events, reminders and earlier conversations**.
 - Answers questions about **Indian public holidays and festivals**, such as the next festival or holidays in a month, from the stored dataset.
-- Answers **"how do I…" questions** about MindFlow from a fixed product guide (`knowledge.js`).
+- Answers **"how do I…" questions** about Manolipi from a fixed product guide (`knowledge.js`).
 - **Summarises and plans:** what is due, a day or week plan, overlapping events.
 - **Suggests free time slots for pending tasks.** The calculation is deterministic and code-driven, and the model only explains the result. Current defaults:
   - 7-day window
@@ -338,7 +338,7 @@ RLS is enabled on the workspace tables. Policies scope rows to the owning user o
 
 **Notes:** rich-text editor, folders, tags, pin, favorite, archive, trash. Checklist items can become linked tasks. Export is available (Markdown for notes, JSON for full backups).
 
-**Reminders:** repeat rules are none, daily, weekdays, weekly and monthly. Delivery is currently **simulated in-app**: reminders appear in the Notifications inbox **only while MindFlow is open**.
+**Reminders:** repeat rules are none, daily, weekdays, weekly and monthly. Delivery is currently **simulated in-app**: reminders appear in the Notifications inbox **only while Manolipi is open**.
 
 **Public holidays and festivals**
 
