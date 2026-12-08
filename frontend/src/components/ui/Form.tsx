@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Children, forwardRef, isValidElement, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 
 import { ChevronDown, Eye, EyeOff } from 'lucide-react'
@@ -138,7 +139,7 @@ export function Select({ className = '', children, value, onChange, disabled, id
         <span className="min-w-0 flex-1 truncate">{selected?.label ?? ''}</span>
         <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-muted transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && pos && (
+      {open && pos && createPortal(
         <ul
           ref={list}
           id={listId}
@@ -161,7 +162,8 @@ export function Select({ className = '', children, value, onChange, disabled, id
               <span className="min-w-0 truncate">{o.label}</span>
             </li>
           ))}
-        </ul>
+        </ul>,
+        document.body,
       )}
     </>
   )

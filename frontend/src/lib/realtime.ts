@@ -119,13 +119,43 @@ function scheduleResync(ms: number) {
   }, ms)
 }
 
-function onStatus(topic: string, status: string, ctx: { workspaceId: string; userId: string }) {
+/**
+ * While live sync is down the app keeps itself current by reading the workspace every 20 seconds (only while the tab is visible).
+ * So a missing server setup or a blocked WebSocket never leaves the screen stale; it only loses the "instant" part.
+ */
+let pollTimer: number | undefined
+const startPolling = () => {
+  if (pollTimer !== undefined || !active) return
+  pollTimer = window.setInterval(() => {
+    const ctx = active
+    if (!ctx) return stopPolling()
+    if (document.visibilityState !== 'visible' || navigator.onLine === false) return
+    // While live this is only a slow safety net (a broadcast can be dropped by the service without the socket noticing).
+    if (state !== 'live' || ++liveTicks % 6 === 0) void resync(ctx.userId).catch(() => {})
+  }, 20_000)
+}
+let liveTicks = 0
+const stopPolling = () => { window.clearInterval(pollTimer); pollTimer = undefined }
+
+let lastIssue = ''
+/** Reported once per distinct reason, so a failing join leaves a clear trace in the console instead of a silent loop. */
+const reportIssue = (topic: string, status: string, err?: Error) => {
+  const msg = `${topic.split(':')[0]} channel ${status}${err?.message ? `: ${err.message}` : ''}`
+  if (msg === lastIssue) return
+  lastIssue = msg
+  console.warn(`[realtime] ${msg}`)
+}
+
+function onStatus(topic: string, status: string, ctx: { workspaceId: string; userId: string }, err?: Error) {
   if (active !== ctx) return
   if (status === 'SUBSCRIBED') {
     subscribed.add(topic)
     if (subscribed.size === channels.length) {
       window.clearTimeout(rebuildTimer)
       rebuildTries = 0
+      lastIssue = ''
+      liveTicks = 0
+      startPolling() // keeps running while live as the slow safety net (every 2 minutes)
       if (everLive) scheduleResync(500) // back after an interruption: recover anything missed
       everLive = true
       setState('live')
@@ -133,10 +163,14 @@ function onStatus(topic: string, status: string, ctx: { workspaceId: string; use
     return
   }
   // CHANNEL_ERROR / TIMED_OUT / CLOSED. realtime-js retries joins itself; if the channel stays down, rebuild it.
+  if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') reportIssue(topic, status, err)
   subscribed.delete(topic)
   setState(everLive ? 'reconnecting' : 'connecting')
+  startPolling()
   window.clearTimeout(rebuildTimer)
-  rebuildTimer = window.setTimeout(() => { if (active === ctx && subscribed.size < channels.length) void open(ctx, true) }, reconnectDelay(++rebuildTries) + 4000)
+  // After a few failed rebuilds the cause is probably not a blip (server setup, blocked WebSocket): retry slowly, not every few seconds.
+  const tries = ++rebuildTries
+  rebuildTimer = window.setTimeout(() => { if (active === ctx && subscribed.size < channels.length) void open(ctx, true) }, tries > 5 ? 60_000 : reconnectDelay(tries) + 4000)
 }
 
 async function open(ctx: { workspaceId: string; userId: string }, rebuild = false) {
@@ -153,14 +187,14 @@ async function open(ctx: { workspaceId: string; userId: string }, rebuild = fals
       if (active !== ctx || !batcher.add(msg.payload)) return
       if (flushTimer === undefined) flushTimer = window.setTimeout(() => void flush(), 200)
     })
-    c.subscribe((status) => onStatus(topic, status, ctx))
+    c.subscribe((status, err) => onStatus(topic, status, ctx, err))
     channels.push(c)
   }
 }
 
 function close() {
   active = null
-  window.clearTimeout(rebuildTimer); window.clearTimeout(flushTimer); window.clearTimeout(resyncTimer)
+  window.clearTimeout(rebuildTimer); window.clearTimeout(flushTimer); window.clearTimeout(resyncTimer); stopPolling(); lastIssue = ''
   flushTimer = undefined
   batcher = new EventBatcher(CLIENT_ID)
   everLive = false
@@ -190,7 +224,7 @@ export function startRealtime(): () => void {
     if (active && hiddenAt && Date.now() - hiddenAt > 60_000) scheduleResync(300)
     hiddenAt = 0
   }
-  const offHeartbeat = onRealtimeHeartbeat((s) => { if (active && (s === 'timeout' || s === 'disconnected') && state === 'live') setState('reconnecting') })
+  const offHeartbeat = onRealtimeHeartbeat((s) => { if (active && (s === 'timeout' || s === 'disconnected') && state === 'live') { setState('reconnecting'); startPolling() } })
   const offHydration = subscribeHydration(evaluate)
   const offSession = subscribeSession(evaluate)
   const { data } = supabase.auth.onAuthStateChange(() => window.setTimeout(evaluate, 0))

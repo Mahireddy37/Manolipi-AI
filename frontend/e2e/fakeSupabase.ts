@@ -1,7 +1,7 @@
 // A small in-memory stand-in for Supabase Auth + PostgREST + the assistant backend, installed with page.route().
 // It exists so the browser tests can run offline and deterministically. It is NOT evidence about real RLS: that is covered
 // by backend/tests/db-rls.test.js (real schema in an isolated Postgres) and by e2e/live.spec.ts (real Supabase, opt-in).
-import type { BrowserContext, Route } from '@playwright/test'
+import type { BrowserContext, Route, WebSocketRoute } from '@playwright/test'
 
 export const SB = 'https://e2e.supabase.test'
 export const API = 'https://e2e-api.test'
@@ -20,6 +20,8 @@ export class FakeSupabase {
   failTables = new Set<string>() // GET/POST/DELETE on these tables answer HTTP 500
   failAuthUser = false // GET /auth/v1/user answers 401 (expired session)
   offline = false
+  realtimeRefuses = false // channel joins are refused (as when the server-side Realtime setup is missing)
+  private sockets = new Set<{ ws: WebSocketRoute; topics: Set<string> }>()
   private n = 0
 
   addUser(email: string, password = 'Password123!', name = email.split('@')[0], confirmed = true) {
@@ -36,7 +38,39 @@ export class FakeSupabase {
   count(t: string, where: (r: Row) => boolean = () => true) { return this.rows(t).filter(where).length }
   ofUser(email: string) { const u = this.users.get(email)!; return { ...u, workspaceId: this.rows('workspace_members').find((m) => m.user_id === u.id)!.workspace_id as string } }
 
+  /** Closes every Realtime connection, as a network drop would. The app is expected to reconnect by itself. */
+  dropRealtime() { for (const s of this.sockets) void s.ws.close({ code: 1006 }); this.sockets.clear() }
+  /** Number of channels currently joined across all open pages. */
+  get joinedChannels() { let n = 0; for (const s of this.sockets) n += s.topics.size; return n }
+  /** What the database trigger does in production: tell listeners of the workspace which rows of which table changed. */
+  private broadcast(table: string, op: string, rows: Row[], origin: string | null) {
+    const kind = ({ folders: 'folders', notes: 'notes', tasks: 'tasks', calendar_events: 'events', reminders: 'reminders', notifications: 'notifications' } as Record<string, string>)[table]
+    const ws = rows.find((r) => r.workspace_id)?.workspace_id as string | undefined
+    if (!kind || !ws) return
+    const payload = { t: kind, op, ids: rows.map((r) => r.id), eid: `e${Date.now()}-${Math.random().toString(36).slice(2)}`, o: origin, at: new Date().toISOString() }
+    for (const s of this.sockets) if (s.topics.has(`realtime:workspace:${ws}`)) s.ws.send(JSON.stringify([null, null, `realtime:workspace:${ws}`, 'broadcast', { type: 'broadcast', event: 'change', payload }]))
+  }
+  private onSocket(ws: WebSocketRoute) {
+    const entry = { ws, topics: new Set<string>() }
+    this.sockets.add(entry)
+    ws.onClose(() => this.sockets.delete(entry))
+    ws.onMessage((raw) => {
+      let m: [string | null, string | null, string, string, Record<string, unknown>]
+      try { m = JSON.parse(String(raw)) } catch { return }
+      const [joinRef, ref, topic, event] = m
+      const reply = (status: string, response: unknown) => ws.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status, response }]))
+      if (event === 'heartbeat') return ws.send(JSON.stringify([null, ref, 'phoenix', 'phx_reply', { status: 'ok', response: {} }]))
+      if (event === 'phx_join') {
+        if (this.realtimeRefuses) return reply('error', { reason: 'Unauthorized: You do not have permissions to read from this Channel topic' })
+        entry.topics.add(topic)
+        return reply('ok', { postgres_changes: [] })
+      }
+      if (event === 'phx_leave') { entry.topics.delete(topic); reply('ok', {}) }
+    })
+  }
+
   async install(ctx: BrowserContext) {
+    await ctx.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => this.onSocket(ws))
     await ctx.route(`${SB}/**`, (r) => this.handle(r))
     await ctx.route(`${API}/**`, (r) => r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ conversations: [] }) }))
   }
@@ -88,15 +122,20 @@ export class FakeSupabase {
         const hit = keys ? list.find((x) => keys.every((k) => x[k] === row[k])) : undefined
         if (hit) { if (!prefer.includes('ignore-duplicates')) Object.assign(hit, row) } else list.push({ revision: 1, updated_at: new Date().toISOString(), ...row })
       }
+      this.broadcast(table, 'INSERT', incoming.map((row) => list.find((x) => x.id === row.id) ?? row), req.headers()['x-client-id'] ?? null)
       return r.fulfill({ status: 201, headers: CORS, body: '' })
     }
     if (method === 'PATCH') {
-      for (const x of list.filter((y) => this.match(y, url.searchParams))) Object.assign(x, body())
+      const hit = list.filter((y) => this.match(y, url.searchParams))
+      for (const x of hit) Object.assign(x, body())
+      this.broadcast(table, 'UPDATE', hit, req.headers()['x-client-id'] ?? null)
       return r.fulfill({ status: 204, headers: CORS, body: '' })
     }
     if (method === 'DELETE') {
       const keep = list.filter((x) => !this.match(x, url.searchParams))
+      const gone = list.filter((x) => this.match(x, url.searchParams))
       this.tables.set(table, keep)
+      this.broadcast(table, 'DELETE', gone, req.headers()['x-client-id'] ?? null)
       return r.fulfill({ status: 204, headers: CORS, body: '' })
     }
     return this.json(r, 405, {})

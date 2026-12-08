@@ -302,3 +302,17 @@ Real-device checklist (to do after deployment):
 5. Sign out and send a test from another account. The signed-out device should receive nothing.
 
 Only after these pass should the "simulated notification" wording be considered fully retired. The app already hides it for signed-in accounts, because their notifications now come from the server. Their delivery labels only claim what the device confirmed.
+
+---
+
+## 12. Update: "Live updates paused · reconnecting" (root cause and fixes)
+
+**Confirmed root causes (checked read-only against the production database):**
+1. Production had only migrations 001–004. There was no `realtime.messages` policy (005) and no broadcast triggers, so Supabase refused every private channel join (`CHANNEL_ERROR`) and the client retried forever. **Fixed: 005 and 006 were applied to production on 8 December 2026** (policy, `broadcast_change()`, 33 triggers, notification columns all verified present).
+2. Until the earlier fix, the page's Content-Security-Policy `connect-src` allowed only `https://` to Supabase, so the browser blocked the `wss://` socket. Production now serves `wss://hgoxqtqalkjhhgqunrgl.supabase.co` (verified in the live `app.html`).
+
+**Still unverified in production (needs one real signed-in session):** `realtime.messages` currently has **no partitions**, and Supabase's `realtime.send` silently drops a message when none exists (`no partition of relation "messages" found`). The Realtime service normally creates the daily partitions itself; the database role cannot (`permission denied for schema realtime`). No Realtime service connection to the database exists right now (it connects when a client joins). After the first successful join, check that partitions exist: `select count(*) from pg_inherits where inhparent = 'realtime.messages'::regclass;` If it stays 0 after several minutes, broadcast-from-database cannot deliver on this project and the design must switch to `postgres_changes` (publication `supabase_realtime`, currently empty).
+
+**Client changes (not yet deployed):** polling fallback every 20 s while not live; slow safety-net resync every 2 minutes even while live (covers a dropped broadcast); channel errors are logged once (`[realtime] workspace channel CHANNEL_ERROR: ...`) instead of looping silently; slower retries after 5 failures; menus render in a portal.
+
+**Tests (local, fake Supabase with a Realtime WebSocket):** one connection (2 channels) per tab and no duplicates across page changes; none on landing, login or legal pages; change in tab A appears in tab B with no reload; reconnect after a dropped socket; notice appears when the server refuses channels and clears by itself once accepted; offline notice appears at once and clears on return.
