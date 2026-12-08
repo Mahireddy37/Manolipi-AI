@@ -32,6 +32,14 @@ export function loadConfig(env = process.env) {
     corsOrigins: (env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()).filter(Boolean),
     supabaseUrl,
     anonKey: env.SUPABASE_ANON_KEY || '',
+    // Web Push from the backend (optional; see src/push.js). DATABASE_URL is used only by the push worker, never by the assistant.
+    push: {
+      databaseUrl: real(env.DATABASE_URL) ? env.DATABASE_URL : '',
+      vapidPublicKey: real(env.VAPID_PUBLIC_KEY) ? env.VAPID_PUBLIC_KEY : '',
+      vapidPrivateKey: real(env.VAPID_PRIVATE_KEY) ? env.VAPID_PRIVATE_KEY : '',
+      vapidSubject: real(env.VAPID_SUBJECT) ? env.VAPID_SUBJECT : '',
+      workerSecret: real(env.PUSH_WORKER_SECRET) && env.PUSH_WORKER_SECRET.length >= 24 ? env.PUSH_WORKER_SECRET : '',
+    },
     llm: {
       provider,
       apiKey,
@@ -55,4 +63,4 @@ export function loadConfig(env = process.env) {
 }
 
 /** Strings that must never reach logs, responses or the model. */
-export const secretValues = (cfg) => [cfg.llm.apiKey, cfg.anonKey].filter((s) => s && s.length > 8)
+export const secretValues = (cfg) => [cfg.llm.apiKey, cfg.anonKey, cfg.push?.databaseUrl, cfg.push?.vapidPrivateKey, cfg.push?.workerSecret].filter((s) => s && s.length > 8)

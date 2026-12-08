@@ -1,6 +1,7 @@
 // Data access layer. Every write in the app goes through here. When the FastAPI backend arrives
 // (DPR Ch.10) these functions become async HTTP calls with the same signatures and return shapes.
-import { mutate, getState, replaceState } from './store'
+import { mutate, getState } from './store'
+import { removeFromInbox, saveInbox, snoozeOnServer } from '../lib/inbox'
 import { EMPTY_DOC, plainTextOf } from './editorDoc'
 import { computeNextFire, nextOccurrenceMs } from './schedule'
 import { descendantFolderIds, taskLink, noteLink } from './selectors'
@@ -248,18 +249,41 @@ export function sendTestNotification(): AppNotification {
   return n
 }
 
-export const markNotificationSeen = (id: string) =>
-  mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.id === id && !n.seenAt ? { ...n, seenAt: iso() } : n)) }))
-export const markAllNotificationsSeen = () => mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.seenAt ? n : { ...n, seenAt: iso() })) }))
-export const dismissNotification = (id: string) =>
-  mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.id === id ? { ...n, state: 'dismissed', seenAt: n.seenAt ?? iso() } : n)) }))
+// Server notifications (delivery 'server') are also saved to the database; local/demo ones live only in this browser.
+const serverIds = (pred: (n: AppNotification) => boolean) => getState().notifications.filter((n) => n.delivery === 'server' && pred(n)).map((n) => n.id)
+
+export const markNotificationSeen = (id: string) => {
+  const ids = serverIds((n) => n.id === id && !n.seenAt)
+  const at = iso()
+  mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.id === id && !n.seenAt ? { ...n, seenAt: at } : n)) }))
+  saveInbox(ids, { seen_at: at })
+}
+export const markAllNotificationsSeen = () => {
+  const ids = serverIds((n) => !n.seenAt)
+  const at = iso()
+  mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.seenAt ? n : { ...n, seenAt: at })) }))
+  saveInbox(ids, { seen_at: at })
+}
+export const dismissNotification = (id: string) => {
+  const n0 = getState().notifications.find((n) => n.id === id)
+  const at = iso()
+  mutate((s) => ({ ...s, notifications: s.notifications.map((n) => (n.id === id ? { ...n, state: 'dismissed', seenAt: n.seenAt ?? at, snoozeUntil: null } : n)) }))
+  if (n0?.delivery === 'server') saveInbox([id], { state: 'dismissed', dismissed_at: at, snooze_until: null, seen_at: n0.seenAt ?? at })
+}
 /** Snooze creates a linked one-off occurrence later; the reminder's base schedule is unchanged. */
-export const snoozeNotification = (id: string, minutes: number) =>
+export const snoozeNotification = (id: string, minutes: number) => {
+  const n0 = getState().notifications.find((n) => n.id === id)
   mutate((s) => ({
     ...s,
     notifications: s.notifications.map((n) => (n.id === id ? { ...n, state: 'snoozed', seenAt: n.seenAt ?? iso(), snoozeUntil: new Date(Date.now() + minutes * 60000).toISOString() } : n)),
   }))
-export const clearDismissedNotifications = () => mutate((s) => ({ ...s, notifications: s.notifications.filter((n) => n.state !== 'dismissed') }))
+  if (n0?.delivery === 'server') snoozeOnServer(id, minutes)
+}
+export const clearDismissedNotifications = () => {
+  const ids = serverIds((n) => n.state === 'dismissed')
+  mutate((s) => ({ ...s, notifications: s.notifications.filter((n) => n.state !== 'dismissed') }))
+  removeFromInbox(ids)
+}
 
 // ───────────────────────── Records created by the AI backend ─────────────────────────
 /**
@@ -290,10 +314,10 @@ export function adoptCreatedRecord(kind: 'task' | 'reminder', row: Record<string
 // ───────────────────────── Profile, settings, data ─────────────────────────
 export const updateProfile = (patch: Partial<Profile>) => mutate((s) => ({ ...s, profile: { ...s.profile, ...patch } }))
 export const updateSettings = (patch: Partial<Settings>) => mutate((s) => ({ ...s, settings: { ...s.settings, ...patch } }))
-export const importWorkspace = (next: WorkspaceState) => replaceState(next)
+// mutate() records every removed record as deleted, so the database copy is deleted too (the mirror only deletes tombstoned ids).
+export const importWorkspace = (next: WorkspaceState) => { mutate(() => next) }
 export function deleteAllWorkspaceData(): void {
-  const s = getState()
-  replaceState({ ...s, folders: [], notes: [], tasks: [], events: [], reminders: [], notifications: [], chat: [] })
+  mutate((s) => ({ ...s, folders: [], notes: [], tasks: [], events: [], reminders: [], notifications: [], chat: [] }))
 }
 
 export function defaultReminderLocal(tz: string, minutesAhead = 60): string {

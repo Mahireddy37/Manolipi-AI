@@ -1,5 +1,7 @@
 # Background reminder notifications (Web Push)
 
+> **Updated December 2026:** scheduling, inbox history, task and event notifications, device receipts and the Settings controls changed. See [production-readiness-report.md](production-readiness-report.md). Where the two differ, that report is current: the button is now *Turn on for this device*, the tag is the notification id, every due item creates an inbox entry even with no device subscribed, and the main scheduler is pg_cron calling the backend every minute.
+
 ## How it works
 1. In **Settings → Notifications**, the user clicks *Enable background reminders*. The browser asks for permission, registers `/sw.js`, subscribes with the VAPID public key, and the subscription is stored in `push_subscriptions` (RLS: each user sees and writes only their own rows).
 2. A **worker** (`backend/scripts/push-worker.js`) runs on a schedule. Each pass: `materialize_due_reminders()` turns due rules into occurrences → repeating reminders are advanced with the same recurrence maths as the browser (`backend/src/recurrence.js`, locked to the frontend by `tests/fixtures/recurrence.json`) → each due occurrence is sent to the owner's subscriptions.

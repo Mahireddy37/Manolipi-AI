@@ -74,6 +74,11 @@ export function clearTombstones(done: string[]): void {
     if (left.length) localStorage.setItem(tombKey(), JSON.stringify(left)); else localStorage.removeItem(tombKey())
   } catch { /* storage unavailable */ }
 }
+/** Marks records as deleted here (the mirror then deletes them from the database). Used where state is replaced wholesale. */
+export function addTombstones(ids: string[]): void {
+  if (!ids.length) return
+  try { localStorage.setItem(tombKey(), JSON.stringify([...new Set([...getTombstones(), ...ids])])) } catch { /* storage unavailable */ }
+}
 function recordDeletions(before: WorkspaceState, after: WorkspaceState) {
   const now = new Set(recordIds(after))
   const removed = recordIds(before).filter((id) => !now.has(id))

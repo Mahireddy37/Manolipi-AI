@@ -17,13 +17,15 @@ await build({ logLevel: 'warn', build: { outDir, emptyOutDir: true } })
 const ssrDir = `${outDir}-prerender`
 await build({ logLevel: 'warn', build: { ssr: 'src/app/prerender.tsx', outDir: ssrDir, emptyOutDir: true } })
 execFileSync(process.execPath, ['scripts/prerender.mjs', outDir, ssrDir], { stdio: 'inherit' })
-// Route like vercel.json: "/" gets index.html (the landing page), every other page URL gets the app shell.
+// Route like vercel.json: "/" gets index.html (the landing page), the legal pages their own prerendered files, every other
+// page URL gets the app shell.
 const vercelRouting = {
   name: 'e2e-vercel-routing',
   configurePreviewServer(server) {
     server.middlewares.use((req, _res, next) => {
       const path = (req.url ?? '/').split(/[?#]/)[0]
-      if (path !== '/' && !path.includes('.') && (req.headers.accept ?? '').includes('text/html')) req.url = '/app.html'
+      if (path === '/privacy-policy' || path === '/terms-and-conditions') req.url = `${path}.html`
+      else if (path !== '/' && !path.includes('.') && (req.headers.accept ?? '').includes('text/html')) req.url = '/app.html'
       next()
     })
   },

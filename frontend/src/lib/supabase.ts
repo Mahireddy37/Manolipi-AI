@@ -5,12 +5,28 @@ const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 const real = (v?: string) => !!v && !v.includes('<') && !v.includes('>')
 
+/** Random id of this app instance (tab). Sent with every database write so realtime echoes of our own writes can be ignored. */
+export const CLIENT_ID = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2)
+
+/** Reconnect delay for the realtime WebSocket: exponential back-off (1 s, 2 s, 4 s … capped at 30 s) with ±30 % jitter. */
+export const reconnectDelay = (tries: number, rnd: () => number = Math.random) => Math.round(Math.min(30_000, 1000 * 2 ** Math.max(0, tries - 1)) * (0.7 + rnd() * 0.6))
+
+type Heartbeat = string // 'sent' | 'ok' | 'error' | 'timeout' | 'disconnected' (realtime-js HeartbeatStatus)
+const heartbeatListeners = new Set<(s: Heartbeat) => void>()
+/** Realtime heartbeat results (every 25 s while connected), for the connection status. */
+export const onRealtimeHeartbeat = (l: (s: Heartbeat) => void) => { heartbeatListeners.add(l); return () => { heartbeatListeners.delete(l) } }
+
 /** True when frontend/.env holds a real Supabase URL + anon key. Otherwise the app stays in demo mode. */
 export const authConfigured = real(url) && real(anonKey)
 
 /** Browser client. Uses only the public anon key; row access is enforced by RLS. Never put the service-role key here. */
 export const supabase = authConfigured
-  ? createClient(url!, anonKey!, { auth: { storage: typeof window !== 'undefined' ? window.sessionStorage : undefined, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
+  ? createClient(url!, anonKey!, {
+      auth: { storage: typeof window !== 'undefined' ? window.sessionStorage : undefined, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      global: { headers: { 'x-client-id': CLIENT_ID } },
+      // One WebSocket per tab, opened only when lib/realtime.ts subscribes (after sign-in). The client renews its token on refresh.
+      realtime: { reconnectAfterMs: (tries: number) => reconnectDelay(tries), heartbeatIntervalMs: 25_000, heartbeatCallback: (s: Heartbeat) => heartbeatListeners.forEach((l) => l(s)) },
+    })
   : null
 
 /**

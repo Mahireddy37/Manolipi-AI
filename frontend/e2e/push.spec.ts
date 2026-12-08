@@ -49,8 +49,8 @@ test.describe('background reminders (browser side)', () => {
   test('enabling registers the service worker and stores this device\'s subscription for the signed-in user only', async ({ page, context, sb }) => {
     await login(page, 'a@example.test')
     await page.goto('/settings')
-    await page.getByRole('button', { name: 'Enable background reminders' }).click()
-    await expect(page.getByRole('button', { name: 'Turn off background reminders' })).toBeVisible()
+    await page.getByRole('button', { name: 'Turn on for this device' }).click()
+    await expect(page.getByRole('button', { name: 'Turn off on this device' })).toBeVisible()
     await swOf(context, page)
     expect(sb.count('push_subscriptions')).toBe(1)
     const row = sb.rows('push_subscriptions')[0]
@@ -59,23 +59,23 @@ test.describe('background reminders (browser side)', () => {
     expect(String(row.auth).length).toBeGreaterThan(10)
     expect(row.user_id).toBe(sb.users.get('a@example.test')!.id)
     await page.reload()
-    await expect(page.getByRole('button', { name: 'Turn off background reminders' })).toBeVisible() // state survives a reload
+    await expect(page.getByRole('button', { name: 'Turn off on this device' })).toBeVisible() // state survives a reload
   })
 
   test('turning it off removes the row; signing out also removes it so another account on this browser never receives it', async ({ page, sb }) => {
     await login(page, 'a@example.test')
     await page.goto('/settings')
-    await page.getByRole('button', { name: 'Enable background reminders' }).click()
+    await page.getByRole('button', { name: 'Turn on for this device' }).click()
     await expect.poll(() => sb.count('push_subscriptions')).toBe(1)
-    await page.getByRole('button', { name: 'Turn off background reminders' }).click()
+    await page.getByRole('button', { name: 'Turn off on this device' }).click()
     await expect.poll(() => sb.count('push_subscriptions')).toBe(0)
-    await page.getByRole('button', { name: 'Enable background reminders' }).click()
+    await page.getByRole('button', { name: 'Turn on for this device' }).click()
     await expect.poll(() => sb.count('push_subscriptions')).toBe(1)
     await signOut(page)
     await expect.poll(() => sb.count('push_subscriptions')).toBe(0)
     await login(page, 'b@example.test')
     await page.goto('/settings')
-    await expect(page.getByRole('button', { name: 'Enable background reminders' })).toBeVisible() // B starts with nothing
+    await expect(page.getByRole('button', { name: 'Turn on for this device' })).toBeVisible() // B starts with nothing
     expect(sb.count('push_subscriptions')).toBe(0)
   })
 
@@ -85,14 +85,14 @@ test.describe('background reminders (browser side)', () => {
     await page.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'denied', configurable: true }))
     await login(page, 'a@example.test')
     await page.goto('/settings')
-    await expect(page.getByRole('button', { name: 'Enable background reminders' })).toBeDisabled()
-    await expect(page.getByText('Blocked in browser settings.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Turn on for this device' })).toBeDisabled()
+    await expect(page.getByText('Blocked in your browser settings.')).toBeVisible()
   })
 
   test('a push shows a notification when the tab is closed, and only one for the same reminder', async ({ page, context, sb }) => {
     await login(page, 'a@example.test')
     await page.goto('/settings')
-    await page.getByRole('button', { name: 'Enable background reminders' }).click()
+    await page.getByRole('button', { name: 'Turn on for this device' }).click()
     await expect.poll(() => sb.count('push_subscriptions')).toBe(1)
     const sw = await swOf(context, page)
     const deliver = await pusher(context)

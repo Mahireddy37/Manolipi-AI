@@ -46,8 +46,9 @@ test('delivers once to the owner only, creates one notification, and a second pa
   const o = await occ(rid)
   assert.equal(o.length, 1)
   assert.equal(o[0].state, 'provider_accepted')
-  const n = await db.query('select channel, simulated from public.notifications where occurrence_id = $1', [o[0].id])
-  assert.deepEqual(n.rows, [{ channel: 'web_push', simulated: false }])
+  const n = await db.query('select channel, simulated, push_state, device_receipt from public.notifications where occurrence_id = $1', [o[0].id])
+  // accepted by the push service, but NOT recorded as shown on a device until the device reports back
+  assert.deepEqual(n.rows, [{ channel: 'web_push', simulated: false, push_state: 'accepted', device_receipt: null }])
 })
 
 test('two workers racing on the same occurrence send exactly once', async () => {
@@ -70,8 +71,10 @@ test('transient failure retries with back-off, then gives up after MAX_ATTEMPTS'
   let r = await runPass({ db: adapter(db), sender: s, now })
   assert.equal(r.retrying, 1)
   let o = (await occ(rid))[0]
-  assert.equal(o.state, 'retrying')
+  assert.equal(o.state, 'dispatching')
   assert.equal(o.last_error, 'retry_503')
+  const pend = (await db.query('select push_state, push_attempts from public.notifications where occurrence_id = $1', [o.id])).rows[0]
+  assert.deepEqual(pend, { push_state: 'pending', push_attempts: 1 })
   // not due again before the back-off elapses
   r = await runPass({ db: adapter(db), sender: s, now: now + 30_000 })
   assert.equal(r.retrying + r.failed, 0)
@@ -79,10 +82,10 @@ test('transient failure retries with back-off, then gives up after MAX_ATTEMPTS'
   for (let i = 1; i < MAX_ATTEMPTS; i++) { now += 10 * 60_000; await runPass({ db: adapter(db), sender: s, now }) }
   o = (await occ(rid))[0]
   assert.equal(o.state, 'failed')
-  assert.equal(o.attempt_count, MAX_ATTEMPTS)
   assert.match(o.last_error, /^gave_up_after_5:503$/)
-  const notes = await db.query('select count(*)::int as n from public.notifications where occurrence_id = $1', [o.id])
-  assert.equal(notes.rows[0].n, 0) // never claim delivery that did not happen
+  const n = (await db.query('select push_state, push_attempts, device_receipt from public.notifications where occurrence_id = $1', [o.id])).rows
+  // the inbox keeps the reminder (history), but it is never marked as pushed or shown
+  assert.deepEqual(n, [{ push_state: 'failed', push_attempts: MAX_ATTEMPTS, device_receipt: null }])
 })
 
 test('recovers when a later attempt succeeds', async () => {
@@ -107,14 +110,16 @@ test('a gone subscription (404/410) is deleted and the reminder is marked missed
   assert.equal(subs.rows.length, 0)
 })
 
-test('no subscription → missed (honest, not "sent")', async () => {
+test('no subscription → push missed (honest, not "sent"), but the reminder is still in the inbox', async () => {
   const u = await addAuthUser(db, 'nosub@example.test')
   const rid = await addReminder(u, { title: 'Nobody listening' })
   const r = await runPass({ db: adapter(db), sender: fakeSender(() => ({ status: 'ok' })), now: T0 })
-  assert.equal(r.missed >= 1, true)
+  assert.equal(r.noSubscription >= 1, true)
   const o = (await occ(rid))[0]
   assert.equal(o.state, 'missed')
   assert.equal(o.last_error, 'no_push_subscription')
+  const n = (await db.query('select push_state, title from public.notifications where occurrence_id = $1', [o.id])).rows
+  assert.deepEqual(n, [{ push_state: 'no_subscription', title: 'Nobody listening' }])
 })
 
 test('a reminder more than 24 h late is marked missed instead of firing', async () => {

@@ -8,6 +8,7 @@ import { DelayedFallback } from '../ui/DelayedFallback'
 import { useFocusTrap } from '../ui/useFocusTrap'
 import { usePersistStatus } from '../../data/hooks'
 import { useHydration } from '../../lib/workspaceSync'
+import { LiveStatus } from './LiveStatus'
 
 export function Shell() {
   const [open, setOpen] = useState(false)
@@ -78,6 +79,7 @@ export function Shell() {
         {hydration === 'loading' && <div role="status" className="border-b border-line bg-hover px-4 py-2 text-sm text-muted">Loading your workspace…</div>}
         {hydration === 'error' && <div role="alert" className="border-b border-line bg-danger-soft px-4 py-2 text-sm text-ink">Couldn't load your saved workspace. Nothing was changed; retrying automatically. Changes made now will be saved once loading succeeds.</div>}
         <Suspense fallback={<DelayedFallback />}><Outlet /></Suspense>
+        <LiveStatus />
       </main>
     </div>
   )

@@ -3,7 +3,8 @@ import { createRoot, hydrateRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import '../styles/index.css'
 import { getSessionSnapshot } from '../data/store'
-import { prepareApp, Root, showsLanding } from './Root'
+import { legalPath } from './legal'
+import { prepareApp, prepareLegal, Root, showsLanding } from './Root'
 
 const container = document.getElementById('root')!
 const tree = (
@@ -20,6 +21,12 @@ const tree = (
 const { pathname, hash, search } = window.location
 if (container.hasChildNodes() && showsLanding(pathname, hash + search, getSessionSnapshot())) {
   startTransition(() => { hydrateRoot(container, tree) })
+} else if (container.hasChildNodes() && legalPath(pathname)) {
+  // A prerendered legal page: its text is already on screen; hydrate once its small chunk is in.
+  void prepareLegal().then(() => startTransition(() => { hydrateRoot(container, tree) }), () => {
+    container.replaceChildren()
+    createRoot(container).render(tree)
+  })
 } else {
   // An app page: render once the app chunk is in (if it fails to load, the lazy fallback retries and reports it).
   void prepareApp().catch(() => undefined).then(() => {

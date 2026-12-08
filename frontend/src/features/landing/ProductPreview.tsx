@@ -47,7 +47,7 @@ function DashboardView({ active }: { active: boolean }) {
           </div>
           <span className="inline-flex h-9 items-center gap-1 rounded-lg bg-primary px-3 text-sm font-medium text-white"><Plus size={14} />Save</span>
         </div>
-        {step === 3 && <p className="lp-pop mt-2 text-xs text-success">Saved to Notes (sample data)</p>}
+        {step === 3 && <p className="lp-pop mt-2 text-xs text-success">Saved to Notes</p>}
       </Card>
       <Card title="Today's schedule" className="md:col-span-3">
         <ul className="divide-y divide-line">
@@ -160,7 +160,7 @@ function AssistantView({ active }: { active: boolean }) {
   const answer = 'You have 2 tasks due today: Send invoice and Review pull requests. Your next event is Review the Q3 draft at 4:30 PM.'
   const { shown } = useTyped(answer, step >= 1, 14)
   return (
-    <Card title="AI Assistant · sample conversation">
+    <Card title="AI Assistant · example conversation">
       <div className="space-y-3 text-sm">
         <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-white">What are my pending tasks today?</p>
         {step >= 1 && (
@@ -198,7 +198,7 @@ export function ProductPreview() {
         <div ref={ref} className="overflow-hidden rounded-2xl bg-sidebar shadow-[0_30px_80px_-20px_rgba(0,0,0,.25),0_0_0_1px_var(--border)]">
           <div className="flex items-center gap-1.5 px-4 py-3" aria-hidden="true">
             <span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" /><span className="h-2.5 w-2.5 rounded-full bg-line-strong" />
-            <span className="mx-auto rounded-md bg-surface2 px-3 py-0.5 text-[11px] text-muted">Preview · sample data only</span>
+            <span className="mx-auto rounded-md bg-surface2 px-3 py-0.5 text-[11px] text-muted">Product preview</span>
           </div>
           <div className="md:flex">
             <div role="tablist" aria-label="Product areas" className="flex gap-1 overflow-x-auto px-3 pb-2 md:w-52 md:shrink-0 md:flex-col md:overflow-visible md:pb-6 md:pt-1">
@@ -226,7 +226,6 @@ export function ProductPreview() {
             </div>
           </div>
         </div>
-        <p className="mt-4 text-center text-xs text-muted">An illustration of the app using made-up sample data. It never shows anyone's real notes, tasks or reminders.</p>
       </Reveal>
     </section>
   )

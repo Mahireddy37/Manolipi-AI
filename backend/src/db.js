@@ -56,6 +56,7 @@ export class SupabaseUserDb {
       if (['PGRST202', '42P01', 'PGRST205', '42703', 'PGRST204'].includes(j?.code)) {
         throw new HttpError(503, 'db_not_migrated', 'The AI database migration has not been applied. Run: npm --prefix backend run migrate')
       }
+      if (j?.message && /wait a few seconds/i.test(j.message)) throw new HttpError(429, 'rate_limited', 'Please wait a few seconds before sending another test.', { retryAfter: 20 })
       if (j?.message && /proposal|AM or PM|reminder needs/i.test(j.message)) throw new HttpError(409, 'proposal_invalid', String(j.message).slice(0, 160))
       throw new HttpError(res.status >= 500 ? 503 : 400, 'db_error', 'Database request failed.')
     }

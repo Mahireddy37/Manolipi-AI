@@ -10,7 +10,8 @@ import { useWorkspace } from '../../data/hooks'
 import { deleteAllWorkspaceData, deleteNotesPermanently, importWorkspace, updateProfile, updateSettings } from '../../data/repository'
 import { download, noteToMarkdown, safeName, validateImport, workspaceToJson, workspaceToMarkdown, type ImportResult } from '../../data/exporters'
 import { allTimezones } from '../../data/time'
-import { disablePush, enablePush, pushState, type PushState } from '../../lib/push'
+import { pushState, type PushState } from '../../lib/push'
+import { NotificationSettings } from './NotificationSettings'
 
 function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -42,16 +43,7 @@ export function SettingsPage() {
   const selected = ws.notes.find((n) => n.id === exportId)
   const [push, setPush] = useState<PushState | 'busy'>('unconfigured')
   useEffect(() => { void pushState().then(setPush) }, [])
-  const togglePush = async () => {
-    const was = push
-    setPush('busy')
-    try {
-      if (was === 'on') { await disablePush(); setPush('off'); toast('Background reminders turned off on this device') }
-      else { const r = await enablePush(); setPush(r); toast(r === 'on' ? 'Background reminders enabled on this device' : r === 'denied' ? 'Notifications are blocked in your browser settings' : 'Background reminders were not enabled') }
-    } catch { setPush(was); toast('Could not change background reminders. Try again.') }
-  }
-  const notifPerm = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
-
+  useEffect(() => { if (window.location.hash === '#notifications') document.getElementById('s-Notifications')?.scrollIntoView({ block: 'start' }) }, [])
   const onFile = async (f: File | undefined) => {
     if (!f) return
     setImportName(f.name)
@@ -99,17 +91,8 @@ export function SettingsPage() {
           <p className="text-xs text-muted">You can also exclude individual notes from AI from the note's “…” menu. Excluded notes: {ws.notes.filter((n) => n.aiExcluded).length}.</p>
         </Section>
 
-        <Section title="Notifications" description="Browser permission is only used for the local demo notification.">
-          <p className="text-sm">Browser permission: <strong>{notifPerm}</strong></p>
-          <div className="flex gap-2">
-            <Button disabled={notifPerm !== 'default'} onClick={async () => { const r = await Notification.requestPermission(); toast(`Permission: ${r}`) }}>Request permission</Button>
-          </div>
-          {push === 'unconfigured' || push === 'unsupported'
-            ? <Banner tone="blush">Real push delivery (FCM), devices and background alarms are a later backend phase.</Banner>
-            : <div className="flex flex-wrap items-center gap-2">
-                <Button disabled={push === 'busy' || push === 'denied'} onClick={togglePush}>{push === 'on' ? 'Turn off background reminders' : 'Enable background reminders'}</Button>
-                <span className="text-xs text-muted" role="status">{push === 'denied' ? 'Blocked in browser settings.' : push === 'on' ? 'On for this device.' : 'Off for this device.'}</span>
-              </div>}
+        <Section title="Notifications" description="Reminders, due and overdue tasks and upcoming events appear in your inbox, and on devices where you turn notifications on.">
+          <NotificationSettings push={push} setPush={setPush} />
         </Section>
 
         <Section title="Export & import" description="Your data stays yours. Markdown for notes, JSON for full backups.">
@@ -144,6 +127,13 @@ export function SettingsPage() {
           <div className="flex flex-wrap gap-2">
             <Button disabled={trash.length === 0} onClick={() => setPending('trash')}>Empty trash ({trash.length})…</Button>
             <Button variant="danger" onClick={() => setPending('all')}>Delete all workspace data…</Button>
+          </div>
+        </Section>
+
+        <Section title="Legal">
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            <a href="/privacy-policy" target="_blank" rel="noopener" className="text-primary hover:underline">Privacy Policy</a>
+            <a href="/terms-and-conditions" target="_blank" rel="noopener" className="text-primary hover:underline">Terms and Conditions</a>
           </div>
         </Section>
       </div>

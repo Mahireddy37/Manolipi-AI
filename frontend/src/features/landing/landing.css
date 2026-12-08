@@ -42,3 +42,12 @@ html[data-motion='reduce'] .lp-float, html[data-motion='reduce'] .lp-float-slow,
 
 /* The app's dark-theme primary is a light blue, so white text on it is too faint; use a dark ink there (landing only). */
 [data-theme='dark'] .lp-root .bg-primary { color: #0e2237; }
+
+/* Public legal pages (features/legal) */
+.legal-prose { font-size: .9375rem; line-height: 1.7; color: var(--text); }
+.legal-prose > * + * { margin-top: .75rem; }
+.legal-prose ul { list-style: disc; padding-left: 1.25rem; }
+.legal-prose ul > li + li { margin-top: .375rem; }
+.legal-prose a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.legal-prose strong { font-weight: 600; }
+.legal-prose .legal-todo { border-radius: .5rem; background: var(--warning-soft, rgba(250, 204, 21, .15)); padding: .5rem .75rem; font-size: .875rem; }

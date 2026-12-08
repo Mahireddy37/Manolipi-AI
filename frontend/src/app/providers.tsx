@@ -4,6 +4,8 @@ import { useWorkspace } from '../data/hooks'
 import { processDueReminders } from '../data/repository'
 import { startAuthSync } from '../lib/authSync'
 import { trackLocation } from '../lib/assistantContext'
+import { serverNotifications } from '../lib/inbox'
+import { onNewNotifications, startRealtime } from '../lib/realtime'
 import { startWorkspaceSync } from '../lib/workspaceSync'
 import { ToastProvider, useToast } from '../components/ui/Toast'
 
@@ -28,13 +30,15 @@ function PreferenceApplier() {
 }
 
 /**
- * Demo delivery engine: while the app is open, due reminders become inbox notifications.
- * It is clearly NOT background delivery — that needs the backend worker planned for a later phase.
+ * Demo / offline delivery engine: while the app is open, due reminders become (simulated) inbox notifications. Signed-in
+ * accounts never use it: their reminders are delivered by the server worker (in the inbox and by Web Push, with the tab closed),
+ * and running both would fire every reminder twice.
  */
 function DeliveryEngine() {
   const toast = useToast()
   useEffect(() => {
     const tick = () => {
+      if (serverNotifications()) return
       const created = processDueReminders()
       for (const n of created) {
         toast(`Reminder (simulated): ${n.title}`)
@@ -54,6 +58,16 @@ function DeliveryEngine() {
   return null
 }
 
+/** In-app alert for server notifications that arrive (through realtime) while the app is on screen. */
+function NotificationAlerts() {
+  const toast = useToast()
+  useEffect(() => onNewNotifications((list) => {
+    if (document.visibilityState !== 'visible') return // the device notification covers a hidden tab
+    for (const n of list.slice(0, 3)) toast(n.body ? `${n.title} · ${n.body}` : n.title)
+  }), [toast])
+  return null
+}
+
 /** Remembers the page the user is on so the assistant can use it as context. */
 function ContextTracker() {
   const { pathname, search } = useLocation()
@@ -64,10 +78,12 @@ function ContextTracker() {
 export function Providers({ children }: { children: ReactNode }) {
   useEffect(() => startAuthSync(), [])
   useEffect(() => startWorkspaceSync(), [])
+  useEffect(() => startRealtime(), [])
   return (
     <ToastProvider>
       <PreferenceApplier />
       <DeliveryEngine />
+      <NotificationAlerts />
       <ContextTracker />
       {children}
     </ToastProvider>

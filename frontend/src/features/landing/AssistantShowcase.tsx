@@ -3,7 +3,7 @@ import { Sparkles } from 'lucide-react'
 import { Reveal, SectionHead } from './Reveal'
 import { useOnScreen, useTyped } from './hooks'
 
-// Demonstration conversations with invented data. The real assistant only reads the signed-in user's own workspace.
+// Example conversations. The real assistant only reads the signed-in user's own workspace.
 const CONVOS = [
   { q: 'What are my pending tasks today?', a: 'You have 3 pending tasks today:\n• Send invoice (due 5:00 PM) [1]\n• Review pull requests (high priority) [2]\n• Prepare weekly report\nWant me to suggest a free slot for the report?', src: ['Task: Send invoice', 'Task: Review pull requests'] },
   { q: 'Summarize my recent notes.', a: 'Your three latest notes are about the launch plan, client feedback and roadmap ideas. The common thread is shortening onboarding, mentioned in two of them [1][2].', src: ['Note: Client feedback summary', 'Note: Roadmap ideas'] },
@@ -22,7 +22,7 @@ export function AssistantShowcase() {
     <section id="assistant" aria-label="AI Assistant" className="px-4 py-20 sm:px-6 sm:py-28">
       <div className="mx-auto max-w-5xl">
         <SectionHead eyebrow="AI Assistant" title="Your workspace. Now with intelligence.">
-          Ask in plain language and get answers that point back to your own notes, tasks, events, and reminders.
+          Your personal AI assistant helps you find, understand and organize your notes, tasks, events and reminders.
         </SectionHead>
         <Reveal className="mt-12">
           <div ref={ref} className="grid gap-6 lg:grid-cols-5">
@@ -39,7 +39,7 @@ export function AssistantShowcase() {
             <div className="rounded-2xl bg-sidebar p-4 shadow-[0_0_0_1px_var(--border)] sm:p-6 lg:col-span-3">
               <div className="mb-4 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 text-sm font-medium"><Sparkles size={16} className="text-primary" aria-hidden="true" />Manolipi Assistant</span>
-                <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs text-ink">Demonstration</span>
+                <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs text-ink">Example conversation</span>
               </div>
               <div className="min-h-64 space-y-4 text-sm" aria-live="polite">
                 <p key={`q${i}`} className="lp-pop ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-white">{c.q}</p>
@@ -55,7 +55,6 @@ export function AssistantShowcase() {
               </div>
             </div>
           </div>
-          <p className="mt-6 text-center text-xs text-muted">These conversations are demonstrations written with made-up data. In the app, the assistant answers only from the notes, tasks, events and reminders of the account you are signed in to.</p>
         </Reveal>
       </div>
     </section>

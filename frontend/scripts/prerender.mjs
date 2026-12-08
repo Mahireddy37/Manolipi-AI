@@ -27,33 +27,49 @@ if (!appFiles.size) throw new Error('src/app/App.tsx is missing from the Vite ma
 const appPreloads = [...appFiles].filter((f) => !entryFiles.has(f)).map((f) => `/${f}`)
 const preloadTags = appPreloads.map((href) => `  <link rel="modulepreload" crossorigin href="${href}">\n`).join('')
 writeFileSync(resolve(dist, 'app.html'), shell.replace('  </head>', `${preloadTags}  </head>`))
-rmSync(resolve(dist, '.vite'), { recursive: true, force: true })
 
-// 2. The landing page markup.
-const { render } = await import(pathToFileURL(resolve(ssrDir, 'prerender.js')).href)
-let markup = render()
-if (!markup.includes('<h1')) throw new Error('prerendered landing page has no <h1>')
-// React emits resource hints (e.g. <link rel="preload" as="image">) at the start of the markup. They belong in <head>;
-// left inside #root they would not match the client tree during hydration.
-const hints = []
-markup = markup.replace(/^(?:<link [^>]*\/?>)+/, (m) => { hints.push(...m.match(/<link [^>]*\/?>/g)); return '' })
+// 2. The public pages: the landing page at "/" and the legal pages (each its own .html, see vercel.json).
+const { render, PAGES } = await import(pathToFileURL(resolve(ssrDir, 'prerender.js')).href)
 
 // 3. A tiny blocking boot script, inlined (no extra request) and allowed by the page's CSP through its hash. Before first
-//    paint it applies the visitor's landing theme (no light flash for dark-mode visitors), and for a signed-in tab, or a
-//    Supabase email link, it hides the prerendered landing page so the app can render instead (no flash of the wrong page)
-//    and starts fetching the application chunk right away.
+//    paint it applies the visitor's landing theme (no light flash for dark-mode visitors). On the landing page only, for a
+//    signed-in tab or a Supabase email link, it hides the prerendered landing page so the app can render instead (no flash
+//    of the wrong page) and starts fetching the application chunk right away. Legal pages show the same for everyone.
 //    It mirrors src/lib/tabSession.ts (stale heartbeat = signed out), src/data/store.ts and src/app/Root.tsx.
-const boot = `(function(){try{var d=document.documentElement,s=null,h=+sessionStorage.getItem('mindflow.tab.lastActive.v1')||0;` +
+const theme = `var t=localStorage.getItem('mindflow.landing.theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.dataset.theme=t`
+const landingBoot = `(function(){try{var d=document.documentElement,s=null,h=+sessionStorage.getItem('mindflow.tab.lastActive.v1')||0;` +
   `if(!(h&&Date.now()-h>120000)){var r=sessionStorage.getItem('mindflow.session.v1');s=r&&JSON.parse(r)}` +
   `if((s&&!s.demo)||/(^|[#&?])(access_token|error_code|code)=/.test(location.hash+location.search)){d.classList.add('mf-app');` +
   `${JSON.stringify(appPreloads)}.forEach(function(u){var l=document.createElement('link');l.rel='modulepreload';l.crossOrigin='';l.href=u;document.head.appendChild(l)});return}` +
-  `var t=localStorage.getItem('mindflow.landing.theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';` +
-  `d.dataset.theme=t}catch(e){}})()`
-const hash = createHash('sha256').update(boot).digest('base64')
+  `${theme}}catch(e){}})()`
+const legalBoot = `(function(){try{var d=document.documentElement;${theme}}catch(e){}})()`
 
-let html = shell.replace('<div id="root"></div>', `<div id="root">${markup}</div>`)
-if (/script-src 'self'/.test(html)) html = html.replace("script-src 'self'", `script-src 'self' 'sha256-${hash}'`)
-html = html.replace('</title>', `</title>\n    <script>${boot}</script>${hints.map((h) => `\n    ${h}`).join('')}`)
-writeFileSync(resolve(dist, 'index.html'), html)
+// The legal pages' own chunk, preloaded so they hydrate without a second round trip.
+const legalFiles = new Set()
+collect('src/features/legal/LegalPages.tsx', legalFiles)
+const legalPreloads = [...legalFiles].filter((f) => !entryFiles.has(f)).map((f) => `<link rel="modulepreload" crossorigin href="/${f}">`)
+if (!legalPreloads.length) throw new Error('src/features/legal/LegalPages.tsx is missing from the Vite manifest')
+
+const sizes = []
+for (const page of PAGES) {
+  let markup = render(page)
+  if (!markup.includes('<h1')) throw new Error(`prerendered ${page} has no <h1>`)
+  // React emits resource hints (e.g. <link rel="preload" as="image">) at the start of the markup. They belong in <head>;
+  // left inside #root they would not match the client tree during hydration.
+  const hints = []
+  markup = markup.replace(/^(?:<link [^>]*\/?>)+/, (m) => { hints.push(...m.match(/<link [^>]*\/?>/g)); return '' })
+  const boot = page === '/' ? landingBoot : legalBoot
+  const hash = createHash('sha256').update(boot).digest('base64')
+  let html = shell.replace('<div id="root"></div>', `<div id="root">${markup}</div>`)
+  if (/script-src 'self'/.test(html)) html = html.replace("script-src 'self'", `script-src 'self' 'sha256-${hash}'`)
+  const extra = page === '/' ? [] : legalPreloads
+  // Legal pages get their own title in the static HTML (the components set the same one after hydration).
+  if (page !== '/') html = html.replace(/<title>[^<]*<\/title>/, `<title>${markup.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1] ?? 'Manolipi'} · Manolipi</title>`)
+  html = html.replace('</title>', `</title>\n    <script>${boot}</script>${[...hints, ...extra].map((h) => `\n    ${h}`).join('')}`)
+  const out = page === '/' ? 'index.html' : `${page.slice(1)}.html`
+  writeFileSync(resolve(dist, out), html)
+  sizes.push(`${out} ${(markup.length / 1024).toFixed(1)} kB`)
+}
+rmSync(resolve(dist, '.vite'), { recursive: true, force: true })
 rmSync(ssrDir, { recursive: true, force: true })
-console.log(`prerendered landing page: ${(markup.length / 1024).toFixed(1)} kB of HTML into dist/index.html; app shell (preloading ${appPreloads.length} chunks) in dist/app.html`)
+console.log(`prerendered ${sizes.join(', ')}; app shell (preloading ${appPreloads.length} chunks) in dist/app.html`)

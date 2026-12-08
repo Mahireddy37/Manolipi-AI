@@ -4,6 +4,9 @@
 //   GET    /api/ai/conversations/:id              PATCH|DELETE /api/ai/conversations/:id
 //   POST   /api/ai/chat                           (Server-Sent Events: meta, status, delta, done, error)
 //   PATCH  /api/ai/proposals/:id                  POST /api/ai/proposals/:id/{confirm,cancel}
+//   POST   /api/notifications/test                (signed in: create + push a test notification)
+//   POST   /api/push/tick                         (scheduler only: X-Worker-Secret header; one push worker pass)
+import { timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
 import { HttpError, authenticate } from './auth.js'
@@ -12,6 +15,7 @@ import { loadConfig } from './config.js'
 import { SupabaseUserDb, UUID_RE } from './db.js'
 import { streamCompletion } from './llm.js'
 import { RateLimiter } from './ratelimit.js'
+import { makePushService } from './push.js'
 import { oneLine } from './sanitize.js'
 
 const MAX_BODY = 96 * 1024
@@ -22,6 +26,8 @@ export function makeApp(cfg, deps = {}) {
   const dbFactory = deps.dbFactory ?? ((token, userId) => new SupabaseUserDb(cfg, token, userId, fetchImpl))
   const limiter = deps.limiter ?? new RateLimiter({ perMinute: cfg.limits.perMinute, perDay: cfg.limits.perDay, maxConcurrent: cfg.limits.maxConcurrentPerUser })
   const authFn = deps.authenticate ?? ((req) => authenticate(req, cfg, fetchImpl))
+  const push = deps.push !== undefined ? deps.push : makePushService(cfg)
+  const sameSecret = (given, want) => { const a = Buffer.from(String(given ?? '')), b = Buffer.from(want); return want.length > 0 && a.length === b.length && timingSafeEqual(a, b) }
   const sweeper = setInterval(() => limiter.sweep(), 600_000)
   sweeper.unref?.()
 
@@ -61,7 +67,21 @@ export function makeApp(cfg, deps = {}) {
   async function route(req, res, url) {
     const m = req.method
     const p = url.pathname.replace(/\/+$/, '') || '/'
-    if (m === 'GET' && p === '/health') return json(req, res, 200, { ok: true, llmConfigured: cfg.missing.length === 0 })
+    if (m === 'GET' && p === '/health') return json(req, res, 200, { ok: true, llmConfigured: cfg.missing.length === 0, pushConfigured: !!push })
+    if (p === '/api/push/tick' && m === 'POST') {
+      if (!push || !push.workerSecret) throw new HttpError(503, 'not_configured', 'Push delivery is not configured on this server.')
+      if (!sameSecret(req.headers['x-worker-secret'], push.workerSecret)) throw new HttpError(401, 'unauthenticated', 'Not allowed.')
+      return json(req, res, 200, { ok: true, stats: await push.tick() })
+    }
+    if (p === '/api/notifications/test' && m === 'POST') {
+      const { token, user } = await authFn(req)
+      const db = dbFactory(token, user.id)
+      const id = await db.req('POST', 'rpc/create_test_notification', { body: {} })
+      // Delivered now when this server can push; otherwise the scheduled worker sends it on its next pass.
+      let pushState = 'queued'
+      if (push) { try { pushState = (await push.deliver(id))?.state ?? 'queued' } catch { pushState = 'queued' } }
+      return json(req, res, 200, { id, push: pushState })
+    }
     if (!p.startsWith('/api/ai/')) throw new HttpError(404, 'not_found', 'Not found.')
     if (cfg.missing.length) throw new HttpError(503, 'not_configured', 'The assistant backend is not configured. Set the required environment variables.')
 

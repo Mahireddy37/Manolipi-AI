@@ -26,6 +26,13 @@ describe('Vercel SPA routing', () => {
         expect(rw).toBeTruthy()
         for (const r of [...routes, '/auth/confirm', '/notes/3f6c2b0e-0000-4000-8000-000000000000', '/tasks/today']) expect(matches(rw.source, concrete(r)), r).toBe(true)
       })
+      it('serves the prerendered legal pages at their public URLs, before the app-shell catch-all', () => {
+        const i = (d: string) => cfg.rewrites.findIndex((r) => r.destination === d)
+        expect(cfg.rewrites).toContainEqual({ source: '/privacy-policy', destination: '/privacy-policy.html' })
+        expect(cfg.rewrites).toContainEqual({ source: '/terms-and-conditions', destination: '/terms-and-conditions.html' })
+        expect(i('/privacy-policy.html')).toBeLessThan(i('/app.html'))
+        expect(i('/terms-and-conditions.html')).toBeLessThan(i('/app.html'))
+      })
       it('caches hashed build assets for a year and makes HTML revalidate, so a deploy reaches users at once', () => {
         expect(cfg.headers.find((h) => h.source === '/assets/(.*)')!.headers).toContainEqual({ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' })
         expect(cfg.headers.find((h) => h.source === '/')!.headers).toContainEqual({ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' })

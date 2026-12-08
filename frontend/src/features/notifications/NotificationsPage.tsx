@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { BellOff, Inbox } from 'lucide-react'
 import { Page } from '../../components/layout/Page'
@@ -11,14 +11,35 @@ import { clearDismissedNotifications, dismissNotification, markAllNotificationsS
 import { REPEAT_LABEL } from '../../data/schedule'
 import { formatInstant, relativeTime } from '../../data/time'
 import type { AppNotification, WorkspaceState } from '../../data/types'
+import { serverNotifications } from '../../lib/inbox'
+import { pushState, type PushState } from '../../lib/push'
 
-const DELIVERY: Record<AppNotification['delivery'], string> = {
+const DELIVERY: Record<Exclude<AppNotification['delivery'], 'server'>, string> = {
   simulated_in_app: 'Delivery: simulated in-app',
   simulated_browser: 'Delivery: simulated browser',
   local_test: 'Local test',
 }
 
+/**
+ * What is actually known about delivery. Only a receipt from the device's service worker counts as "shown on a device";
+ * acceptance by the push service is reported as just that.
+ */
+export function deliveryOf(n: AppNotification): { label: string; tone: 'green' | 'blue' | 'amber' | 'neutral' | 'blush' } {
+  if (n.delivery !== 'server') return { label: DELIVERY[n.delivery], tone: n.kind === 'test' ? 'blush' : 'neutral' }
+  if (n.deviceReceipt === 'shown') return { label: 'Shown on your device', tone: 'green' }
+  if (n.deviceReceipt === 'app_open') return { label: 'Received while the app was open', tone: 'green' }
+  switch (n.push) {
+    case 'pending': return { label: 'Sending to your devices…', tone: 'blue' }
+    case 'accepted': return { label: 'Sent · device has not confirmed yet', tone: 'blue' }
+    case 'no_subscription': return { label: 'In-app only · no device has notifications on', tone: 'neutral' }
+    case 'failed': return { label: 'Device notification failed', tone: 'amber' }
+    default: return { label: 'In-app', tone: 'neutral' }
+  }
+}
+
 const KIND: Record<AppNotification['kind'], string> = { reminder: 'Reminder', test: 'Local test', system: 'System' }
+const CATEGORY: Record<NonNullable<AppNotification['category']>, string> = { reminder: 'Reminder', task_due: 'Task due', task_overdue: 'Overdue task', event_start: 'Event', test: 'Test', system: 'System' }
+const typeOf = (n: AppNotification) => (n.delivery === 'server' && n.category ? CATEGORY[n.category] : KIND[n.kind])
 const STATE: Record<AppNotification['state'], string> = { delivered: 'Delivered', snoozed: 'Snoozed', dismissed: 'Dismissed' }
 
 /** Full details of one notification, shown in place (no navigation). Reads the live record so changes appear immediately. */
@@ -40,9 +61,10 @@ function NotificationModal({ n, ws, onClose }: { n: AppNotification | null; ws: 
         <dl className="divide-y divide-line/60">
           {row('Message', n.body || '—')}
           {row('Date', formatInstant(n.firedAt, tz))}
-          {row('Type', <Badge tone={n.kind === 'test' ? 'blush' : 'neutral'}>{KIND[n.kind]}</Badge>)}
+          {row('Type', <Badge tone={n.kind === 'test' ? 'blush' : 'neutral'}>{typeOf(n)}</Badge>)}
           {row('Status', <span className="flex flex-wrap gap-1.5"><Badge tone="neutral">{STATE[n.state]}</Badge><Badge tone={n.seenAt ? 'green' : 'amber'}>{n.seenAt ? 'Seen' : 'Not seen'}</Badge></span>)}
-          {row('Delivery', DELIVERY[n.delivery].replace(/^Delivery: /, ''))}
+          {row('Delivery', deliveryOf(n).label.replace(/^Delivery: /, ''))}
+          {n.deviceReceiptAt && row('Device confirmed', formatInstant(n.deviceReceiptAt, tz))}
           {n.seenAt && row('Seen at', formatInstant(n.seenAt, tz))}
           {n.state === 'snoozed' && n.snoozeUntil && row('Snoozed until', formatInstant(n.snoozeUntil, tz))}
           {n.occurrenceAt && row('Scheduled for', formatInstant(n.occurrenceAt, tz))}
@@ -64,18 +86,29 @@ export function NotificationsPage() {
   const active = ws.notifications.filter((n) => n.state !== 'dismissed')
   const snoozedCount = active.filter((n) => n.state === 'snoozed').length
   const dismissed = ws.notifications.length - active.length
+  const live = serverNotifications()
+  const [push, setPush] = useState<PushState | null>(null)
+  useEffect(() => { if (live) void pushState().then(setPush).catch(() => setPush(null)) }, [live])
 
   return (
     <Page>
       <PageHeader
         title="Notifications"
-        subtitle="Your inbox of reminders. Delivery is tracked separately from whether you have seen it."
+        subtitle={live ? 'Reminders, due and overdue tasks, and upcoming events. Delivery is tracked separately from whether you have seen it.' : 'Your inbox of reminders. Delivery is tracked separately from whether you have seen it.'}
         actions={<><Button onClick={markAllNotificationsSeen}>Mark all seen</Button>{dismissed > 0 && <Button variant="ghost" onClick={clearDismissedNotifications}>Clear {dismissed} dismissed</Button>}</>}
       />
-      <div className="mb-5"><Banner tone="blush">Notifications here are <strong>simulated</strong> and appear only while Manolipi is open. Provider acceptance and real device delivery are not measured in this phase.</Banner></div>
+      {!live && <div className="mb-5"><Banner tone="blush">Notifications here are <strong>simulated</strong> and appear only while Manolipi is open. Provider acceptance and real device delivery are not measured in this phase.</Banner></div>}
+      {live && push && push !== 'on' && (
+        <div className="mb-5"><Banner tone="blue">
+          {push === 'denied' ? 'Notifications are blocked for this site in your browser settings, so they appear only here.'
+            : push === 'unsupported' ? 'This browser cannot show notifications while Manolipi is closed, so they appear only here.'
+            : push === 'unconfigured' ? 'Device notifications are not available on this site yet, so notifications appear only here.'
+            : <>Notifications appear here even while Manolipi is closed. To also get alerts on this device, turn on notifications in <Link to="/settings" className="font-medium text-primary hover:underline">Settings</Link>.</>}
+        </Banner></div>
+      )}
 
       {active.length === 0 ? (
-        <div className="rounded-xl border border-line"><EmptyState icon={<Inbox size={24} />} message="Nothing here. Create a reminder or send a local test notification from the Reminders page." action={<Link to="/reminders" className="text-sm font-medium text-primary hover:underline">Go to Reminders</Link>} /></div>
+        <div className="rounded-xl border border-line"><EmptyState icon={<Inbox size={24} />} message={live ? 'Nothing here yet. Reminders, due tasks and upcoming events will appear here.' : 'Nothing here. Create a reminder or send a local test notification from the Reminders page.'} action={<Link to={live ? '/settings' : '/reminders'} className="text-sm font-medium text-primary hover:underline">{live ? 'Notification settings' : 'Go to Reminders'}</Link>} /></div>
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
           {active.map((n) => (
@@ -88,14 +121,15 @@ export function NotificationsPage() {
                 </button>
                 <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                   <span>{formatInstant(n.firedAt, tz)} ({relativeTime(n.firedAt)})</span>
-                  <Badge tone={n.kind === 'test' ? 'blush' : 'neutral'}>{DELIVERY[n.delivery]}</Badge>
+                  {n.delivery === 'server' && <Badge>{typeOf(n)}</Badge>}
+                  <Badge tone={deliveryOf(n).tone}>{deliveryOf(n).label}</Badge>
                   <Badge tone={n.seenAt ? 'green' : 'amber'}>{n.seenAt ? 'Seen' : 'Not seen'}</Badge>
                   {n.state === 'snoozed' && n.snoozeUntil && <Badge tone="blue">Snoozed until {formatInstant(n.snoozeUntil, tz)}</Badge>}
                   {n.snoozeParentId && <Badge>From snooze</Badge>}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {!n.seenAt && <Button size="sm" onClick={() => markNotificationSeen(n.id)}>Mark seen</Button>}
-                  {n.state === 'delivered' && (
+                  {n.state === 'delivered' && (n.delivery !== 'server' || n.category === 'reminder') && (
                     <Menu text align="left" label={`Snooze ${n.title}`} trigger={<span className="flex items-center gap-1 px-2 text-sm"><BellOff size={14} />Snooze<span className="sr-only"> {n.title}</span></span>} items={[
                       { label: '10 minutes', onSelect: () => snoozeNotification(n.id, 10) },
                       { label: '1 hour', onSelect: () => snoozeNotification(n.id, 60) },

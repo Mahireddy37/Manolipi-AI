@@ -102,8 +102,8 @@ test('a due reminder is delivered with a valid VAPID signature and a payload onl
   const payload = decrypt(req.body)
   assert.equal(payload.title, 'Pay <rent> & "deposit"')
   assert.equal(payload.url, '/reminders')
-  const occ = await db.query('select id from public.reminder_occurrences where reminder_id = $1', [rid])
-  assert.equal(payload.tag, occ.rows[0].id, 'tag = occurrence id, so the service worker replaces rather than stacks duplicates')
+  const inbox = await db.query('select n.id from public.notifications n join public.reminder_occurrences o on o.id = n.occurrence_id where o.reminder_id = $1', [rid])
+  assert.equal(payload.tag, inbox.rows[0].id, 'tag = notification id (one per occurrence), so the service worker replaces rather than stacks duplicates')
   assert.equal((await stateOf(rid)).state, 'provider_accepted')
   assert.doesNotMatch(req.body.toString('latin1'), /Pay|rent|deposit/, 'the title is not readable on the wire')
 })
@@ -116,22 +116,22 @@ test('duplicate prevention: another pass and a second worker send nothing more',
   assert.equal(seen.length, before)
 })
 
-test('503 then 429 are retried with back-off and finally delivered; no notification until it is accepted', async (t) => {
+test('503 then 429 are retried with back-off and finally delivered; the inbox entry exists throughout', async (t) => {
   if (!openssl) return t.skip('openssl not available')
   const codes = [503, 429, 201]
   script = () => ({ status: codes.shift() })
   const rid = await addReminder('Retry over HTTP')
   let now = T0 + 3600_000
   await runPass({ db: adapter(), sender: sender(), now })
-  assert.deepEqual({ ...(await stateOf(rid)) }, { state: 'retrying', attempt_count: 1, last_error: 'retry_503' })
+  assert.deepEqual({ ...(await stateOf(rid)) }, { state: 'dispatching', attempt_count: 1, last_error: 'retry_503' })
   now += 30_000
   await runPass({ db: adapter(), sender: sender(), now })
-  assert.equal((await stateOf(rid)).state, 'retrying', 'not retried before the back-off elapses')
+  assert.equal((await stateOf(rid)).last_error, 'retry_503', 'not retried before the back-off elapses')
   now += 2 * 60_000
   await runPass({ db: adapter(), sender: sender(), now })
   assert.equal((await stateOf(rid)).last_error, 'retry_429')
-  const n = await db.query('select count(*)::int c from public.notifications where occurrence_id = (select id from public.reminder_occurrences where reminder_id = $1)', [rid])
-  assert.equal(n.rows[0].c, 0)
+  const n = await db.query('select push_state from public.notifications where occurrence_id = (select id from public.reminder_occurrences where reminder_id = $1)', [rid])
+  assert.deepEqual(n.rows, [{ push_state: 'pending' }], 'in the inbox at once; the device push is still being retried')
   now += 5 * 60_000
   await runPass({ db: adapter(), sender: sender(), now })
   assert.equal((await stateOf(rid)).state, 'provider_accepted')

@@ -1,4 +1,6 @@
 name: Reminder push worker
+# Fallback scheduler. The primary one is a cron job that calls the backend endpoint POST /api/push/tick every minute
+# (see docs/production-readiness-report.md).
 # One worker pass every 5 minutes. GitHub's free scheduler has a 5-minute minimum and often runs late, so reminders can
 # arrive several minutes after their time; use a small always-on host with `npm run push:worker -- --loop` if you need
 # ~1-minute accuracy. Requires secrets DATABASE_URL, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT.
@@ -30,3 +32,5 @@ jobs:
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}            # optional: lets devices confirm receipt
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}

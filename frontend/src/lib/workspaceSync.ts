@@ -1,13 +1,16 @@
-// One-way mirror: browser workspace -> the user's own Supabase rows. The backend assistant retrieves from Postgres
-// (under the user's JWT and RLS), so it needs the notes/tasks/events/reminders there. Writes use only the public anon
-// key plus the signed-in session; RLS decides what is allowed. The browser store stays the source of truth for the UI.
+// Mirror: browser workspace -> the user's own Supabase rows. The backend assistant retrieves from Postgres (under the user's
+// JWT and RLS), so it needs the notes/tasks/events/reminders there. Writes use only the public anon key plus the signed-in
+// session; RLS decides what is allowed. Changes made elsewhere (other tabs, devices, the server) come back in through
+// applyRemoteChanges() / resync(), driven by lib/realtime.ts. Records that arrived that way are never uploaded back, and the
+// mirror deletes only records deleted in this browser (tombstones), never rows it simply has not seen yet.
 import { useSyncExternalStore } from 'react'
 import { blocksOf } from '../data/editorDoc'
-import { clearTombstones, getSession, getState, getTombstones, subscribe } from '../data/store'
+import { clearTombstones, getSession, getState, getTombstones, replaceState, subscribe } from '../data/store'
 import type { WorkspaceState } from '../data/types'
 import { setIdScope, toDbId } from './dbIds'
 import { supabase } from './supabase'
-import { hydrateWorkspace } from './workspacePull'
+import { applyRemote, type Kind, type RemoteChanges } from './workspaceMerge'
+import { fetchRemote, hydrateWorkspace, isMissingColumn } from './workspacePull'
 
 export interface SyncStatus {
   state: 'off' | 'idle' | 'syncing' | 'ok' | 'error'
@@ -29,12 +32,23 @@ export type Hydration = 'idle' | 'loading' | 'ready' | 'error'
 let hydration: Hydration = 'idle'
 const hydrationListeners = new Set<() => void>()
 const setHydration = (h: Hydration) => { hydration = h; hydrationListeners.forEach((l) => l()) }
+export const getHydration = () => hydration
+export const subscribeHydration = (l: () => void) => { hydrationListeners.add(l); return () => { hydrationListeners.delete(l) } }
 export const useHydration = () => useSyncExternalStore((l) => { hydrationListeners.add(l); return () => hydrationListeners.delete(l) }, () => hydration, () => hydration)
 let hydratedFor: string | null = null
 
 let workspaceId: string | null = null
 let userId: string | null = null
 const hashes = new Map<string, string>()
+// The record object each row was last written from (or read back as). A record whose object differs has a local edit that has
+// not reached the database yet (the store is immutable, so every edit makes a new object).
+const committed = new Map<string, object>()
+// Records that came from the database (pull, realtime, resync): the mirror records them as in sync instead of uploading them.
+let fromRemote = new WeakSet<object>()
+const TABLE_OF: Record<Exclude<Kind, 'notifications'>, string> = { folders: 'folders', notes: 'notes', tasks: 'tasks', events: 'events', reminders: 'reminders' }
+
+/** The signed-in user's ids once their workspace is loaded (realtime subscribes to exactly these). */
+export const syncContext = () => (workspaceId && userId && hydratedFor === userId ? { workspaceId, userId } : null)
 let timer: number | undefined
 let running: Promise<boolean> | null = null
 let dirty = false
@@ -53,7 +67,7 @@ const str = (v: string, max: number) => v.slice(0, max)
 async function resolveWorkspace(): Promise<string> {
   const { data: u } = await supabase!.auth.getUser()
   if (!u.user) throw new Error('Not signed in')
-  if (userId !== u.user.id) { userId = u.user.id; workspaceId = null; hashes.clear(); hydratedFor = null }
+  if (userId !== u.user.id) { userId = u.user.id; workspaceId = null; hashes.clear(); committed.clear(); fromRemote = new WeakSet(); hydratedFor = null }
   if (workspaceId) return workspaceId
   const { data, error } = await supabase!.from('workspace_members').select('workspace_id').eq('user_id', u.user.id).limit(1)
   if (error || !data?.length) throw new Error(error?.message ?? 'No workspace found for this account')
@@ -75,7 +89,7 @@ async function sync(): Promise<void> {
   const ws = await resolveWorkspace()
   if (hydratedFor !== userId) {
     setHydration('loading')
-    try { await hydrateWorkspace(ws, userId!) } catch (e) { setHydration('error'); throw e }
+    try { (await hydrateWorkspace(ws, userId!)).forEach((o) => fromRemote.add(o)) } catch (e) { setHydration('error'); throw e }
     hydratedFor = userId
     setHydration('ready')
   }
@@ -93,11 +107,13 @@ async function sync(): Promise<void> {
       const row = await build(item)
       const sig = JSON.stringify(row)
       const key = `${table}:${item.id}`
+      if (fromRemote.has(item)) { hashes.set(key, sig); committed.set(key, item); continue } // already what the database holds
       if (hashes.get(key) !== sig) out.push({ item, row, key, sig })
+      else committed.set(key, item)
     }
     return out
   }
-  const commit = (list: { key: string; sig: string }[]) => list.forEach((c) => hashes.set(c.key, c.sig))
+  const commit = (list: { item: object; key: string; sig: string }[]) => list.forEach((c) => { hashes.set(c.key, c.sig); committed.set(c.key, c.item) })
 
   // profile + settings (the backend enforces ai_enabled / consent from these rows)
   {
@@ -105,16 +121,13 @@ async function sync(): Promise<void> {
     if (hashes.get('profile') !== sig) {
       const tz = validTz(s.profile.timezone) ? s.profile.timezone : 'UTC'
       must(await db.from('profiles').update({ ...(s.profile.name.trim() ? { display_name: str(s.profile.name.trim(), 120) } : {}), timezone: tz }).eq('id', userId!), 'profile')
-      must(await db.from('user_settings').update({ theme: s.settings.theme, large_text: s.settings.largeText, high_contrast: s.settings.highContrast, reduce_motion: s.settings.reduceMotion, ai_enabled: s.settings.aiEnabled, ai_cloud_consent: s.settings.aiCloudConsent, ai_minimal_context: s.settings.aiMinimalContext }).eq('user_id', userId!), 'settings')
+      const base = { theme: s.settings.theme, large_text: s.settings.largeText, high_contrast: s.settings.highContrast, reduce_motion: s.settings.reduceMotion, ai_enabled: s.settings.aiEnabled, ai_cloud_consent: s.settings.aiCloudConsent, ai_minimal_context: s.settings.aiMinimalContext }
+      const prefs = s.settings.notifyTaskDue === undefined ? {} : { notify_task_due: s.settings.notifyTaskDue, notify_overdue: s.settings.notifyOverdue ?? true, notify_events: s.settings.notifyEvents ?? true, event_lead_minutes: Math.min(1440, Math.max(0, Math.round(s.settings.eventLeadMinutes ?? 10))) }
+      let res = await db.from('user_settings').update({ ...base, ...prefs }).eq('user_id', userId!)
+      if (isMissingColumn(res.error)) res = await db.from('user_settings').update(base).eq('user_id', userId!) // database not migrated yet
+      must(res, 'settings')
       hashes.set('profile', sig)
     }
-  }
-
-  // remote ids (to delete what no longer exists locally)
-  const remoteIds = async (table: string) => {
-    const { data, error } = await db.from(table).select('id').eq('workspace_id', ws).range(0, 9999)
-    if (error) throw new Error(`${table}: ${error.message}`)
-    return (data ?? []).map((r) => r.id as string)
   }
 
   // folders (parents first)
@@ -200,20 +213,19 @@ async function sync(): Promise<void> {
   if (rems.length) await chunked(rems, 100, async (p) => must(await db.from('reminders').upsert(p.map((x) => x.row as Row), { onConflict: 'id' }), 'reminders'))
   commit(rems)
 
-  // deletions: children first
-  const del = async (table: string, keep: string[]) => {
-    const keepSet = new Set(keep)
-    const gone = (await remoteIds(table)).filter((r) => !keepSet.has(r))
-    // folders: the reparent trigger forbids deleting several in one statement, so go one by one
-    const size = table === 'folders' ? 1 : 50
-    for (let i = 0; i < gone.length; i += size) must(await db.from(table).delete().in('id', gone.slice(i, i + size)), `${table} delete`)
+  // deletions: only records deleted in this browser. A row this browser has never seen (made on another device) is never
+  // deleted just because it is missing here. Children first; an id that is not in a table is simply not deleted there.
+  if (tombs.length) {
+    const gone = [...new Set(await Promise.all(tombs.map((t) => id(t))))]
+    for (const table of ['reminders', 'calendar_events', 'tasks', 'notes']) {
+      for (let i = 0; i < gone.length; i += 50) must(await db.from(table).delete().eq('workspace_id', ws).in('id', gone.slice(i, i + 50)), `${table} delete`)
+    }
+    // folders: the reparent trigger forbids deleting several in one statement, so go one by one (only ids that are folders)
+    const { data: fs, error } = await db.from('folders').select('id').eq('workspace_id', ws).in('id', gone)
+    if (error) throw new Error(`folders: ${error.message}`)
+    for (const f of fs ?? []) must(await db.from('folders').delete().eq('id', f.id as string), 'folders delete')
+    for (const t of tombs) for (const tbl of Object.values(TABLE_OF)) { hashes.delete(`${tbl}:${t}`); committed.delete(`${tbl}:${t}`) }
   }
-  const ids = async (xs: { id: string }[]) => Promise.all(xs.map((x) => id(x.id)))
-  await del('reminders', await ids(s.reminders))
-  await del('calendar_events', await ids(goodEvents))
-  await del('tasks', await ids(s.tasks))
-  await del('notes', await ids(s.notes))
-  await del('folders', await ids(s.folders))
   clearTombstones(tombs) // those deletions have reached the database
 }
 
@@ -250,8 +262,83 @@ export function startWorkspaceSync(): () => void {
   const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(() => void run(), 1500) }
   const unsub = subscribe(schedule)
   const { data } = supabase.auth.onAuthStateChange((_e, session) => {
-    if (!session) { workspaceId = null; userId = null; hydratedFor = null; hashes.clear(); setHydration('idle'); setStatus({ state: 'off' }) } else { schedule(); window.setTimeout(() => void run(), 250) }
+    if (!session) { workspaceId = null; userId = null; hydratedFor = null; hashes.clear(); committed.clear(); fromRemote = new WeakSet(); setHydration('idle'); setStatus({ state: 'off' }) } else { schedule(); window.setTimeout(() => void run(), 250) }
   })
   schedule()
   return () => { unsub(); data.subscription.unsubscribe(); window.clearTimeout(timer) }
+}
+
+// ───────────────────────── changes from elsewhere ─────────────────────────
+/** True when this browser holds an edit of `item` that has not reached the database yet (or the record was never uploaded). */
+function isPending(kind: Kind, item: { id: string }): boolean {
+  if (kind === 'notifications') return false
+  return committed.get(`${TABLE_OF[kind]}:${item.id}`) !== item
+}
+const wasSynced = (kind: Exclude<Kind, 'notifications'>, item: { id: string }) => committed.has(`${TABLE_OF[kind]}:${item.id}`)
+
+async function dbIdMap(st: WorkspaceState): Promise<(localId: string) => string> {
+  const m = new Map<string, string>()
+  for (const x of [...st.folders, ...st.notes, ...st.tasks, ...st.events, ...st.reminders]) m.set(x.id, await toDbId(x.id))
+  return (id) => m.get(id) ?? id
+}
+
+/**
+ * Applies records read from the database after a realtime event. Runs under the sync lock, so it never interleaves with an
+ * upload. Unsent local edits are kept (see applyRemote). Returns false when this account is no longer the one signed in.
+ */
+export function applyRemoteChanges(ch: RemoteChanges, forUser: string): Promise<boolean> {
+  return withSyncLock(() => applyNow(ch, forUser))
+}
+async function applyNow(ch: RemoteChanges, forUser: string): Promise<boolean> {
+  if (userId !== forUser || hydratedFor !== forUser) return false
+  for (;;) {
+    const cur = getState()
+    const got = new Set<object>()
+    const next = applyRemote(cur, ch, await dbIdMap(cur), isPending, got)
+    if (getState() !== cur) continue // the user edited while ids were computed: apply to the newer state instead
+    got.forEach((o) => fromRemote.add(o))
+    if (next !== cur) {
+      if (ch.settings || ch.profile) hashes.set('profile', JSON.stringify([next.profile, next.settings]))
+      replaceState(next)
+    }
+    return true
+  }
+}
+
+/**
+ * Catches up after the realtime connection was lost (events may have been missed): reads the whole workspace again and applies
+ * every difference, including deletions of records this browser had in sync. Records with unsent local edits are kept, and
+ * records deleted here but not yet in the database stay deleted.
+ */
+export async function resync(forUser: string): Promise<boolean> {
+  const ctx = syncContext()
+  if (!ctx || ctx.userId !== forUser) return false
+  const remote = await fetchRemote(ctx.workspaceId, ctx.userId)
+  const tombs = new Set(await Promise.all(getTombstones().map(toDbId)))
+  const alive = <T extends { id: string }>(xs: T[]) => xs.filter((x) => !tombs.has(x.id))
+  return withSyncLock(async () => {
+    if (userId !== forUser) return false
+    const cur = getState()
+    const dbOf = await dbIdMap(cur)
+    const missing = <T extends { id: string }>(kind: Exclude<Kind, 'notifications'>, loc: T[], rem: { id: string }[]) => {
+      const there = new Set(rem.map((r) => r.id))
+      return loc.filter((x) => wasSynced(kind, x) && !isPending(kind, x) && !there.has(dbOf(x.id))).map((x) => dbOf(x.id))
+    }
+    const inbox = remote.notifications
+    const ch: RemoteChanges = {
+      folders: alive(remote.folders), notes: alive(remote.notes), tasks: alive(remote.tasks), events: alive(remote.events), reminders: alive(remote.reminders),
+      notifications: inbox ?? undefined, settings: remote.settings, profile: remote.profile,
+      deleted: {
+        folders: missing('folders', cur.folders, remote.folders), notes: missing('notes', cur.notes, remote.notes), tasks: missing('tasks', cur.tasks, remote.tasks),
+        events: missing('events', cur.events, remote.events), reminders: missing('reminders', cur.reminders, remote.reminders),
+        notifications: inbox ? cur.notifications.filter((n) => n.delivery === 'server' && !inbox.some((r) => r.id === n.id)).map((n) => n.id) : [],
+      },
+    }
+    if (getState() !== cur) return applyNow({ ...ch, deleted: undefined }, forUser) // edited meanwhile: apply rows, skip the deletion pass
+    const got = new Set<object>()
+    const next = applyRemote(cur, ch, dbOf, isPending, got)
+    got.forEach((o) => fromRemote.add(o))
+    if (next !== cur) { hashes.set('profile', JSON.stringify([next.profile, next.settings])); replaceState(next) }
+    return true
+  })
 }

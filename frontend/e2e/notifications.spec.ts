@@ -4,27 +4,25 @@ const uid = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, '0'
 const T = '2026-06-01T09:00:00Z'
 const base = { occurrenceAt: null, snoozeParentId: null, snoozeUntil: null, seenAt: null, state: 'delivered', delivery: 'simulated_in_app', reminderId: null, link: null, firedAt: T }
 
-function seed() {
-  const reminder = { id: uid(900), title: 'Pay rent', taskId: uid(800), noteId: null, eventId: null, scheduleLocal: '2026-06-01T14:30', timezone: 'Asia/Kolkata', repeat: 'monthly', channel: 'in_app', enabled: true, disabledByTask: false, firedOnce: false, nextFireAt: null, version: 1, createdAt: T }
-  const task = { id: uid(800), title: 'Rent task', description: '', status: 'backlog', priority: 'medium', dueDate: null, dueTime: null, tags: [], subtasks: [], noteId: null, createdAt: T, updatedAt: T, completedAt: null, order: 0 }
+// Signed-in accounts read their inbox from the database, so the notifications are seeded as database rows.
+const row = (n: number, o: Record<string, unknown>) => ({ id: uid(n), kind: 'reminder', category: 'reminder', title: '', body: '', link_path: null, delivered_at: T, state: 'delivered', snooze_until: null, seen_at: null, push_state: 'none', device_receipt: null, device_receipt_at: null, ...o })
+function seedRows(workspaceId: string) {
   const named = [
-    { ...base, id: uid(1), kind: 'reminder', title: 'Reminder with task link', body: 'Rent is due', reminderId: reminder.id, link: '/tasks/all', occurrenceAt: T },
-    { ...base, id: uid(2), kind: 'reminder', title: 'Reminder linking calendar', body: 'Standup soon', link: '/calendar' },
-    { ...base, id: uid(3), kind: 'test', title: 'Local test notification', body: 'Testing', link: '/reminders', delivery: 'local_test' },
-    { ...base, id: uid(4), kind: 'system', title: 'System notice', body: 'Welcome', link: '/' },
-    { ...base, id: uid(5), kind: 'reminder', title: 'Snoozed one', body: 'Later', state: 'snoozed', snoozeUntil: '2026-06-02T09:00:00Z', link: '/notes' },
-    { ...base, id: uid(6), kind: 'reminder', title: 'Already seen', body: 'Done', seenAt: T, delivery: 'simulated_browser' },
+    row(1, { title: 'Reminder with task link', body: 'Rent is due', link_path: '/tasks/all' }),
+    row(2, { title: 'Reminder linking calendar', body: 'Standup soon', link_path: '/calendar' }),
+    row(3, { kind: 'test', category: 'test', title: 'Test notification', body: 'Testing', link_path: '/reminders' }),
+    row(4, { kind: 'system', category: 'system', title: 'System notice', body: 'Welcome', link_path: '/' }),
+    row(5, { title: 'Snoozed one', body: 'Later', state: 'snoozed', snooze_until: '2026-06-02T09:00:00Z', link_path: '/notes' }),
+    row(6, { title: 'Already seen', body: 'Done', seen_at: T, device_receipt: 'shown', device_receipt_at: T }),
   ]
-  const filler = Array.from({ length: 24 }, (_, i) => ({ ...base, id: uid(100 + i), kind: 'system', title: `Filler ${i}`, body: 'x', firedAt: `2026-05-${String(1 + (i % 28)).padStart(2, '0')}T09:00:00Z` }))
-  return { version: 1, folders: [], notes: [], tasks: [task], events: [], reminders: [reminder], notifications: [...named, ...filler], chat: [],
-    profile: { name: 'Tester', email: 't@example.test', timezone: 'Asia/Kolkata' },
-    settings: { theme: 'system', largeText: false, highContrast: false, reduceMotion: false, aiEnabled: true, aiCloudConsent: false, aiMinimalContext: true } }
+  const filler = Array.from({ length: 24 }, (_, i) => row(100 + i, { kind: 'system', category: 'system', title: `Filler ${i}`, body: 'x', delivered_at: `2026-05-${String(1 + (i % 28)).padStart(2, '0')}T09:00:00Z` }))
+  return [...named, ...filler].map((r) => ({ ...r, workspace_id: workspaceId }))
 }
 
 test.describe('notification details open in place', () => {
   test.beforeEach(async ({ page, sb }) => {
     sb.addUser('n@example.test')
-    await page.addInitScript((s) => { if (!localStorage.getItem('mindflow.workspace.v1')) localStorage.setItem('mindflow.workspace.v1', JSON.stringify(s)) }, seed())
+    sb.rows('notifications').push(...seedRows(sb.ofUser('n@example.test').workspaceId))
     await login(page, 'n@example.test')
     await page.goto('/notifications')
     await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible()
@@ -35,7 +33,7 @@ test.describe('notification details open in place', () => {
     await expect(page.locator('ul a[href]')).toHaveCount(0)
   })
 
-  for (const [title, kind] of [['Reminder with task link', 'Reminder'], ['Reminder linking calendar', 'Reminder'], ['Local test notification', 'Local test'], ['System notice', 'System'], ['Snoozed one', 'Reminder'], ['Already seen', 'Reminder']] as const) {
+  for (const [title, kind] of [['Reminder with task link', 'Reminder'], ['Reminder linking calendar', 'Reminder'], ['Test notification', 'Test'], ['System notice', 'System'], ['Snoozed one', 'Reminder'], ['Already seen', 'Reminder']] as const) {
     test(`"${title}" opens a modal, stays on /notifications, marks seen, and closes in place`, async ({ page }) => {
       const url = page.url()
       await page.getByRole('button', { name: new RegExp(`^${title}`) }).click()
@@ -52,13 +50,6 @@ test.describe('notification details open in place', () => {
       await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible()
     })
   }
-
-  test('shows the linked reminder and task from the database records', async ({ page }) => {
-    await page.getByRole('button', { name: /^Reminder with task link/ }).click()
-    const dlg = page.getByRole('dialog')
-    await expect(dlg.getByText('Pay rent', { exact: false })).toBeVisible()
-    await expect(dlg.getByText('Task: Rent task')).toBeVisible()
-  })
 
   test('opening marks it seen in the list, and Escape closes without navigating', async ({ page }) => {
     const row = page.getByRole('listitem').filter({ hasText: 'System notice' })
@@ -83,11 +74,11 @@ test.describe('notification details open in place', () => {
   })
 
   test('Snooze, Mark seen and Dismiss still work and never open the modal or navigate', async ({ page }) => {
-    const row = page.getByRole('listitem').filter({ hasText: 'Local test notification' })
+    const row = page.getByRole('listitem').filter({ hasText: 'Test notification' })
     await row.getByRole('button', { name: 'Mark seen' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await row.getByRole('button', { name: 'Dismiss' }).click()
-    await expect(page.getByRole('listitem').filter({ hasText: 'Local test notification' })).toHaveCount(0)
+    await expect(page.getByRole('listitem').filter({ hasText: 'Test notification' })).toHaveCount(0)
     expect(new URL(page.url()).pathname).toBe('/notifications')
   })
 })

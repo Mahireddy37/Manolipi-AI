@@ -22,10 +22,21 @@ grant usage on schema public, auth to anon, authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant all on functions to anon, authenticated;
 create table public._mindflow_migrations (name text primary key, applied_at timestamptz default now());
+-- Minimal stand-in for Supabase Realtime's database side: realtime.send() records the message, realtime.topic() returns the
+-- channel being authorised (set with set_config('realtime.topic', ...)), and RLS on realtime.messages is enforced like Supabase.
+create schema if not exists realtime;
+create table realtime.messages (id bigserial primary key, topic text not null, extension text not null default 'broadcast',
+  event text, payload jsonb, private boolean, inserted_at timestamptz not null default now());
+alter table realtime.messages enable row level security;
+grant usage on schema realtime to authenticated, anon;
+grant select on realtime.messages to authenticated, anon;
+create or replace function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void
+  language sql as $$ insert into realtime.messages (topic, event, payload, private) values (topic, event, payload, private) $$;
+create or replace function realtime.topic() returns text language sql stable as $$ select nullif(current_setting('realtime.topic', true), '') $$;
 `
 
 /** Boots a fresh database with the schema and every migration applied (same order as scripts/migrate.js). */
-export async function bootDb({ migrations = ['001_ai_conversations.sql', '002_calendar_holidays.sql', '003_harden_grants.sql', '004_push.sql'] } = {}) {
+export async function bootDb({ migrations = ['001_ai_conversations.sql', '002_calendar_holidays.sql', '003_harden_grants.sql', '004_push.sql', '005_realtime.sql', '006_notifications.sql'] } = {}) {
   const db = new PGlite({ extensions: { pg_trgm } })
   await db.exec(STUB)
   await db.exec(await readFile(resolve(DB, 'schema.sql'), 'utf8'))

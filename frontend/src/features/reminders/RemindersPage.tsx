@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Bell, BellRing, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Page } from '../../components/layout/Page'
 import { Button, IconButton } from '../../components/ui/Button'
@@ -13,11 +13,14 @@ import { REPEAT_LABEL } from '../../data/schedule'
 import { formatInstant } from '../../data/time'
 import type { Reminder } from '../../data/types'
 import { ReminderFormDialog } from './ReminderFormDialog'
+import { serverNotifications } from '../../lib/inbox'
 
 export function RemindersPage() {
   const ws = useWorkspace()
   const toast = useToast()
   const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const live = serverNotifications()
   const focus = params.get('focus')
   const [editing, setEditing] = useState<Reminder | null>(null)
   const [creating, setCreating] = useState(false)
@@ -53,7 +56,9 @@ export function RemindersPage() {
       <PageHeader
         title="Reminders"
         subtitle="One-time and recurring rules with a time zone and channel."
-        actions={<><Button icon={<BellRing size={16} />} onClick={test}>Send local test notification</Button><Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>New reminder</Button></>}
+        actions={<>{live
+          ? <Button icon={<BellRing size={16} />} onClick={() => navigate('/settings#notifications')}>Test notifications</Button>
+          : <Button icon={<BellRing size={16} />} onClick={test}>Send local test notification</Button>}<Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>New reminder</Button></>}
       />
 
       {sorted.length === 0 ? (

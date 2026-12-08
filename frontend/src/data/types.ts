@@ -107,7 +107,15 @@ export interface AppNotification {
   state: NotificationState
   snoozeUntil: string | null
   seenAt: string | null // "seen by user" is tracked separately from delivery
-  delivery: 'simulated_in_app' | 'simulated_browser' | 'local_test'
+  /** Demo/offline notifications are made in this browser; signed-in accounts get theirs from the server ('server'). */
+  delivery: 'simulated_in_app' | 'simulated_browser' | 'local_test' | 'server'
+  /** Server notifications only. */
+  category?: 'reminder' | 'task_due' | 'task_overdue' | 'event_start' | 'test' | 'system'
+  /** Web Push progress. 'accepted' = the push service took it; it does NOT mean a device showed it. */
+  push?: 'not_requested' | 'pending' | 'accepted' | 'no_subscription' | 'failed'
+  /** Reported by a device's service worker: 'shown' = it displayed a system notification; 'app_open' = the app was on screen. */
+  deviceReceipt?: 'shown' | 'app_open' | null
+  deviceReceiptAt?: string | null
 }
 
 // ---- AI assistant (demo) ----
@@ -162,6 +170,11 @@ export interface Settings {
   aiEnabled: boolean
   aiCloudConsent: boolean // demo only: nothing is ever sent to a cloud provider in this phase
   aiMinimalContext: boolean
+  /** Notification preferences (stored per account on the server). Optional so older browser copies stay valid. */
+  notifyTaskDue?: boolean
+  notifyOverdue?: boolean
+  notifyEvents?: boolean
+  eventLeadMinutes?: number
 }
 
 export interface WorkspaceState {

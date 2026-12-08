@@ -10,8 +10,8 @@ test.describe('landing page', () => {
     for (const name of ['Everything you need. One intelligent workspace.', 'Your workspace. Now with intelligence.', 'Why Manolipi?', 'Frequently asked questions', 'A clearer mind starts with Manolipi.']) {
       await expect(page.getByRole('heading', { name })).toBeAttached()
     }
-    await expect(page.getByText('Preview · sample data only')).toBeVisible()
-    await expect(page.getByText('Demonstration').first()).toBeAttached()
+    await expect(page.getByText('Product preview')).toBeVisible()
+    await expect(page.getByText('Example conversation').first()).toBeAttached()
   })
 
   test('Sign In and Get Started go to the existing login and registration pages', async ({ page }) => {

@@ -164,6 +164,8 @@ export const api = {
   confirmProposal: (id: string) =>
     request<{ proposal: ProposalDto; kind: 'task' | 'reminder'; entity: Record<string, unknown>; alreadyConfirmed: boolean }>('POST', `/api/ai/proposals/${id}/confirm`),
   cancelProposal: (id: string) => request<{ proposal: ProposalDto }>('POST', `/api/ai/proposals/${id}/cancel`).then((r) => r.proposal),
+  /** Creates a test notification for the signed-in user and pushes it to their devices at once (if the server can push). */
+  testNotification: () => request<{ id: string; push: 'accepted' | 'no_subscription' | 'retrying' | 'failed' | 'queued' }>('POST', '/api/notifications/test', {}),
 }
 
 export interface ChatHandlers {

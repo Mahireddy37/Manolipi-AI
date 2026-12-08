@@ -3,7 +3,7 @@ import { Bell, CalendarDays, CheckSquare, FileText, LayoutDashboard, Plus, Searc
 import { Reveal, SectionHead } from './Reveal'
 import { Box } from './ProductPreview'
 
-// Small interactive demos with invented sample data. Nothing here touches a real workspace.
+// Small interactive previews. Nothing here touches a real workspace.
 
 function NotesDemo() {
   const [pinned, setPinned] = useState(false)
@@ -29,7 +29,7 @@ function AssistantDemo() {
       <div className="flex flex-wrap gap-1.5">
         {qs.map((q, n) => <button key={q} type="button" onClick={() => setI(n)} aria-pressed={i === n} className={`cursor-pointer rounded-full px-2.5 py-1 transition-colors ${i === n ? 'bg-primary text-white' : 'bg-surface text-muted hover:text-ink'}`}>{q}</button>)}
       </div>
-      <p key={i} className="lp-pop rounded-xl bg-surface p-2.5 text-ink">{a[i]} <span className="text-muted">(sample)</span></p>
+      <p key={i} className="lp-pop rounded-xl bg-surface p-2.5 text-ink">{a[i]}</p>
     </div>
   )
 }
@@ -148,7 +148,6 @@ export function Features() {
             </Reveal>
           ))}
         </div>
-        <p className="mt-6 text-center text-xs text-muted">Interactive previews use sample data.</p>
       </div>
     </section>
   )

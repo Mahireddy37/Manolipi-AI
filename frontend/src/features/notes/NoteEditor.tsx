@@ -89,6 +89,15 @@ export function NoteEditor({ note, readOnly, focusBlockId, onSaveState, register
 
   useEffect(() => editor?.setEditable(!readOnly), [editor, readOnly])
 
+  // The note changed elsewhere (another tab or device, via realtime). With no unsaved typing here, show the new content in
+  // place. With unsaved typing, leave the editor alone: the next save detects the revision conflict and keeps the user's text
+  // as a recovered copy, so nothing is ever lost or silently overwritten.
+  useEffect(() => {
+    if (!editor || note.revision === revision.current || dirty.current) return
+    revision.current = note.revision
+    if (JSON.stringify(editor.getJSON()) !== JSON.stringify(note.contentJson)) editor.commands.setContent(note.contentJson as never, false)
+  }, [editor, note.revision, note.contentJson])
+
   // Flush on navigation away / tab close.
   useEffect(() => {
     const onHide = () => flush()

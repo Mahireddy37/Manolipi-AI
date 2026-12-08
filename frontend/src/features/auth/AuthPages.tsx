@@ -176,6 +176,7 @@ export function RegisterPage() {
         <Field label="Password" error={errors.password} hint={'At least 8 characters.'}>{(id) => <PasswordInput id={id} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
         {authError && <p role="alert" className="text-sm text-danger">{authError}</p>}
         {authError && authConfigured && emailOk(email) && <ResendButton email={email} />}
+        <p className="text-xs text-muted">By creating an account, you agree to the <Link to="/terms-and-conditions" target="_blank" rel="noopener" className="text-primary hover:underline">Terms and Conditions</Link> and acknowledge the <Link to="/privacy-policy" target="_blank" rel="noopener" className="text-primary hover:underline">Privacy Policy</Link>.</p>
         <Button type="submit" variant="primary" className="w-full" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</Button>
       </form>
       )}
