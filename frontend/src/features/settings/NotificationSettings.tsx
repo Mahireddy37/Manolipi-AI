@@ -14,9 +14,21 @@ import { supabase } from '../../lib/supabase'
 import { syncContext } from '../../lib/workspaceSync'
 import { fetchNotifications } from '../../lib/workspacePull'
 
+/** A short, honest reason for a failed device-notification setup, taken from the browser's own error. */
+export function pushFailureReason(e: unknown): string {
+  const name = e instanceof Error ? e.name : ''
+  const msg = e instanceof Error ? e.message : String(e)
+  if (name === 'AbortError' || /push service/i.test(msg)) return "the browser's push service could not be reached or is turned off — check VPN/ad blockers, or in Brave enable Use Google Services for Push Messaging"
+  if (name === 'NotAllowedError') return 'the browser blocked the request'
+  if (name === 'InvalidStateError') return 'another push subscription already exists — turn site notifications off and on in browser settings'
+  if (name === 'SecurityError') return 'this page is not allowed to use push (needs https and a normal, non-private window)'
+  if (/sign in/i.test(msg) || /save the subscription/i.test(msg)) return msg.toLowerCase()
+  return [name, msg].filter(Boolean).join(': ').slice(0, 140) || 'unknown error'
+}
+
 /** What is actually true about device notifications on this device. In-app notifications work in every case. */
-export function pushMessage(push: PushState | 'busy', setupFailed: boolean): string {
-  if (setupFailed) return 'Device notification setup failed — in-app notifications remain available.'
+export function pushMessage(push: PushState | 'busy', setupFailed: boolean | string): string {
+  if (setupFailed) return `Device notification setup failed${typeof setupFailed === 'string' && setupFailed ? ` (${setupFailed})` : ''} — in-app notifications remain available.`
   switch (push) {
     case 'on': return 'Device notifications enabled.'
     case 'off': return 'Device notifications disabled — in-app notifications remain available.'
@@ -43,7 +55,7 @@ export function NotificationSettings({ push, setPush }: { push: PushState | 'bus
   const [testId, setTestId] = useState<string | null>(null)
   const [testNote, setTestNote] = useState('')
   const [sending, setSending] = useState(false)
-  const [setupFailed, setSetupFailed] = useState(false)
+  const [setupFailed, setSetupFailed] = useState<string | false>(false)
   const [sound, setSound] = useState(soundEnabled)
   const poll = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearInterval(poll.current), [])
@@ -59,7 +71,7 @@ export function NotificationSettings({ push, setPush }: { push: PushState | 'bus
     try {
       if (was === 'on') { await disablePush(); setPush('off'); toast('Device notifications turned off on this device') }
       else { const r = await enablePush(); setPush(r); toast(r === 'on' ? 'Device notifications turned on for this device' : r === 'denied' ? 'Notifications are blocked in your browser settings' : 'Device notifications were not turned on') }
-    } catch { setPush(was); setSetupFailed(true) }
+    } catch (e) { console.warn('Device notification setup failed', e); setPush(was); setSetupFailed(pushFailureReason(e) || 'unknown error') }
   }
 
   /** Without realtime the store would not see the receipt; check the record itself for a minute as well. */
