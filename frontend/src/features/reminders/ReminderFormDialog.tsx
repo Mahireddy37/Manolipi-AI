@@ -105,8 +105,8 @@ export function ReminderFormDialog({ open, onClose, initial, onSaved }: { open: 
           <Field label="Channel">
             {(id) => (
               <Select id={id} value={channel} onChange={(e) => setChannel(e.target.value as Channel)}>
-                <option value="in_app">In-app inbox (simulated)</option>
-                <option value="browser_demo">Browser notification (demo, app must be open)</option>
+                <option value="in_app">In-app inbox</option>
+                <option value="browser_demo">Browser notification</option>
               </Select>
             )}
           </Field>

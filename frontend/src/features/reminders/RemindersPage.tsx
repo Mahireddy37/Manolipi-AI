@@ -76,7 +76,7 @@ export function RemindersPage() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{r.title}</p>
                 <p className="mt-0.5 text-xs text-muted">
-                  {r.nextFireAt ? `Next: ${formatInstant(r.nextFireAt, r.timezone)}` : 'No upcoming occurrence'} · {REPEAT_LABEL[r.repeat]} · {r.timezone} · {live ? 'In-app notification' : r.channel === 'in_app' ? 'In-app (simulated)' : 'Browser (demo)'}
+                  {r.nextFireAt ? `Next: ${formatInstant(r.nextFireAt, r.timezone)}` : 'No upcoming occurrence'} · {REPEAT_LABEL[r.repeat]} · {r.timezone} · {live ? 'In-app notification' : r.channel === 'in_app' ? 'In-app inbox' : 'Browser notification'}
                 </p>
                 <p className="mt-0.5 text-xs">
                   {status(r)}{' '}
