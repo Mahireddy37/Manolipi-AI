@@ -30,6 +30,7 @@
   --festival-soft: #f0eafb;
   --festival-border: #d6c8f3;
   --mark: #fff1a8;
+  --selection: #c2dff8;
   --font-scale: 1;
 }
 
@@ -61,6 +62,7 @@
   --festival-soft: #2a2340;
   --festival-border: #47397a;
   --mark: #6b5a12;
+  --selection: #2b5278;
 }
 
 :root[data-contrast='high'] {
@@ -126,7 +128,7 @@ body {
   line-height: 1.5;
 }
 ::selection {
-  background: var(--blush-strong);
+  background: var(--selection);
   color: var(--text);
 }
 
