@@ -20,12 +20,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Skip (instead of failing every 5 minutes) until the four required secrets are added to this repository.
+      - id: gate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+        run: |
+          missing=""
+          for k in DATABASE_URL VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT; do
+            [ -n "${!k}" ] || missing="$missing $k"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=Reminder worker skipped::Add these repository secrets to turn it on:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
-      - run: npm ci --omit=dev
+      - if: steps.gate.outputs.ready == 'true'
+        run: npm ci --omit=dev
         working-directory: backend
-      - run: node scripts/push-worker.js
+      - if: steps.gate.outputs.ready == 'true'
+        run: node scripts/push-worker.js
         working-directory: backend
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
