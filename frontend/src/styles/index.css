@@ -139,6 +139,11 @@ body {
   border-radius: 6px;
 }
 
+/* Sidebar links show no focus ring */
+.sidebar a:focus-visible {
+  outline: none;
+}
+
 /* Text fields and dropdowns show no focus ring (buttons and links keep theirs) */
 input:focus-visible,
 select:focus-visible,

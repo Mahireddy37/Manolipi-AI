@@ -35,7 +35,7 @@ export function Sidebar({ onNavigate, collapsed = false, onToggle }: { onNavigat
   const pinned = ws.notes.filter((n) => n.pinned && !n.deletedAt && !n.archivedAt).slice(0, 5)
 
   return (
-    <div className={`flex h-full flex-col gap-3 overflow-y-auto overflow-x-hidden py-3 ${collapsed ? 'items-center px-2' : 'px-3'}`}>
+    <div className={`sidebar flex h-full flex-col gap-3 overflow-y-auto overflow-x-hidden py-3 ${collapsed ? 'items-center px-2' : 'px-3'}`}>
       <div className={`flex items-center ${collapsed ? 'flex-col gap-2' : 'gap-2 px-1.5 pt-1'}`}>
         {collapsed ? null : <><Logo /><span className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold tracking-tight text-ink">Manolipi</span></>}
         {onToggle && (
