@@ -136,8 +136,10 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   // greetings, thanks and time/date questions are answered without any workspace lookup; a short workspace question reuses the same
   // understanding for retrieval. Everything else keeps the one-call path.
   let early = null
+  let triaged = false // true once the triage call has run, even if it returned nothing: then no second rewrite call
   if (cfg.limits.understand && input.message.trim().split(/\s+/).length <= 4 && !hasWorkspaceSignal(input.message) && (PROVIDER_BUSY.get(streamLLM) ?? 0) <= Date.now()) {
     early = await understandQuery({ cfg, streamLLM: guarded, question: input.message, history, signal })
+    triaged = true
   }
   let r
   if (early && early.intent !== 'workspace') {
@@ -155,7 +157,7 @@ export async function runChat({ cfg, db, body, emit, signal, streamLLM, now = Da
   // Free-tier providers rate-limit per minute. After one 429, skip the optional rewrite call for a short while so the answer call
   // (the one the user is waiting for) gets the remaining quota.
   const providerBusy = (PROVIDER_BUSY.get(streamLLM) ?? 0) > Date.now()
-  if (!early && cfg.limits.understand && !providerBusy && (needsRewrite(r) || (history.length > 0 && looksLikeFollowUp(input.message)))) {
+  if (!triaged && cfg.limits.understand && !providerBusy && (needsRewrite(r) || (history.length > 0 && looksLikeFollowUp(input.message)))) {
     const understood = await understandQuery({ cfg, streamLLM: guarded, question: input.message, history, signal })
     if (understood) {
       const again = await retrieveWith(understood)

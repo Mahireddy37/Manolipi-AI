@@ -51,22 +51,24 @@ describe('provider rate limiting', () => {
     const s = newStore(), u = addUser(s)
     let n = 0
     const t = await boot({ store: s, llm: () => { if (++n === 1) throw new LLMError('llm_rate_limited', 'HTTP 429'); return 'Answered.' } })
-    const first = await t.chat(u.token, { message: 'zzqx unmatched question' }) // no record matches: normally one rewrite call plus the answer call
-    assert.equal(first.error.code, 'llm_rate_limited')
-    assert.equal(t.ucalls.length, 1, 'the rewrite was tried once before the limit was known')
-    const second = await t.chat(u.token, { message: 'zzqx unmatched question' })
-    assert.equal(second.text, 'Answered.')
-    assert.equal(t.ucalls.length, 1, 'no second rewrite while the provider is rate-limiting')
-    t.close()
+    try {
+      const first = await t.chat(u.token, { message: 'zzqx unmatched question' }) // no record matches: normally one rewrite call plus the answer call
+      assert.equal(first.error.code, 'llm_rate_limited')
+      assert.equal(t.ucalls.length, 1, 'the rewrite was tried once before the limit was known')
+      const second = await t.chat(u.token, { message: 'zzqx unmatched question' })
+      assert.equal(second.text, 'Answered.')
+      assert.equal(t.ucalls.length, 1, 'no second rewrite while the provider is rate-limiting')
+    } finally { t.close() }
   })
 
   it('a rate limit seen by one app instance does not affect another', async () => {
     const s = newStore(), u = addUser(s)
     const a = await boot({ store: s, llm: () => { throw new LLMError('llm_rate_limited', 'HTTP 429') } })
-    await a.chat(u.token, { message: 'zzqx unmatched question' })
     const b = await boot({ store: s, llm: () => 'fine' })
-    await b.chat(u.token, { message: 'zzqx unmatched question' })
-    assert.equal(b.ucalls.length, 1, 'a fresh instance still rewrites')
-    a.close(); b.close()
+    try {
+      await a.chat(u.token, { message: 'zzqx unmatched question' })
+      await b.chat(u.token, { message: 'zzqx unmatched question' })
+      assert.equal(b.ucalls.length, 1, 'a fresh instance still rewrites')
+    } finally { a.close(); b.close() }
   })
 })
