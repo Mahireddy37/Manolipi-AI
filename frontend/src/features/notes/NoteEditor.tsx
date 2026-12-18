@@ -69,7 +69,21 @@ export function NoteEditor({ note, readOnly, focusBlockId, onSaveState, register
     ],
     content: note.contentJson,
     editable: !readOnly,
-    editorProps: { attributes: { 'aria-label': 'Note content', role: 'textbox', 'aria-multiline': 'true' } },
+    editorProps: {
+      attributes: { 'aria-label': 'Note content', role: 'textbox', 'aria-multiline': 'true' },
+      // Browsers never follow links inside an editable area, so Ctrl/Cmd+Click opens them in a new tab here. A plain click
+      // keeps placing the cursor; read-only notes are not editable and already follow links natively.
+      handleDOMEvents: {
+        click: (view, event) => {
+          if (!view.editable || event.button !== 0 || !(event.ctrlKey || event.metaKey)) return false
+          const a = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+          if (!a || !view.dom.contains(a) || !/^(https?:|mailto:)/i.test(a.href)) return false
+          event.preventDefault()
+          window.open(a.href, '_blank', 'noopener,noreferrer')
+          return true
+        },
+      },
+    },
     onUpdate: () => {
       dirty.current = true
       onSaveState('saving')
