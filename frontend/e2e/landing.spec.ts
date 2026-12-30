@@ -57,6 +57,20 @@ test.describe('landing page', () => {
     await page.keyboard.press('Escape')
     await expect(page.locator('#lp-mobile-menu')).toBeHidden()
   })
+
+  test('static text shows no text caret or I-beam; links, buttons and fields keep theirs', async ({ page, sb }) => {
+    const styles = (selector: string) => page.locator(selector).evaluateAll((els) =>
+      [...new Set(els.map((e) => { const s = getComputedStyle(e); return `${s.cursor} ${s.caretColor === 'rgba(0, 0, 0, 0)' ? 'hidden' : 'visible'}` }))])
+    await page.goto('/')
+    expect(await styles('.lp-home :is(h1, h2, h3, p, li, span, div):not(a *, button *)')).toEqual(['default hidden'])
+    expect(await styles('.lp-home :is(a, button)')).toEqual(['pointer hidden'])
+    expect(await styles('.lp-home input')).toEqual(['text visible'])
+
+    // The signed-in app is untouched.
+    sb.addUser('a@example.test')
+    await login(page, 'a@example.test')
+    expect(await styles('main :is(h1, h2, p)')).toEqual(['auto visible'])
+  })
 })
 
 test.describe('landing page accessibility', () => {

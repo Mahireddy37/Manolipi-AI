@@ -36,7 +36,7 @@ export function LandingPage() {
   const warm = (e: SyntheticEvent) => { if ((e.target as Element).closest?.('a[href="/login"], a[href="/register"]')) void loadApp().catch(() => undefined) }
 
   return (
-    <div className="lp-root min-h-screen bg-bg text-ink" onPointerOver={warm} onFocus={warm} onTouchStart={warm}>
+    <div className="lp-root lp-home min-h-screen bg-bg text-ink" onPointerOver={warm} onFocus={warm} onTouchStart={warm}>
       <a href="#main" className="sr-only-focusable fixed left-3 top-3 z-50 rounded-md bg-primary px-3 py-1.5 text-sm text-white">Skip to content</a>
       <LandingNav mode={mode} onToggleTheme={toggle} />
       <main id="main">

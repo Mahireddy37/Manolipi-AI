@@ -1,6 +1,12 @@
 /* Landing page only. Colours come from the app's existing tokens (index.css); this file just adds motion and a few helpers. */
 html:has(.lp-root) { scroll-behavior: smooth; scroll-padding-top: 5rem; }
 
+/* Browsers in caret browsing mode (F7) draw a blinking text caret in whatever static text is clicked. Hide it on the landing
+   page and keep the arrow cursor there; text stays selectable, and real fields keep their caret and I-beam. */
+.lp-home { cursor: default; caret-color: transparent; }
+.lp-home :is(a[href], button:not(:disabled)) { cursor: pointer; }
+.lp-home :is(input, textarea, [contenteditable]:not([contenteditable='false'])) { cursor: text; caret-color: auto; }
+
 .lp-reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; transition-delay: var(--d, 0ms); }
 .lp-reveal.lp-in { opacity: 1; transform: none; }
 
