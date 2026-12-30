@@ -6,6 +6,7 @@ import type { Session } from '../data/types'
 import { LandingPage } from '../features/landing/LandingPage'
 import { legalPath, loadLegal } from './legal'
 import { loadApp } from './loadApp'
+import { useJustSignedOut } from './useJustSignedOut'
 
 const LazyApp = lazy(() => loadApp().then((m) => ({ default: m.App })))
 
@@ -25,7 +26,7 @@ const AUTH_LINK = /(^|[#&?])(access_token|error_code|code)=/
 
 /**
  * True when this URL shows the public landing page: "/" for a visitor who is not signed in. Decided synchronously from the
- * tab's own session record (no network, no auth client), so the landing page renders on the first frame.
+ * browser's stored session record (no network, no auth client), so the landing page renders on the first frame.
  */
 export function showsLanding(pathname: string, hashAndSearch: string, session: Session | null): boolean {
   return pathname === '/' && (!session || session.demo) && !AUTH_LINK.test(hashAndSearch)
@@ -35,7 +36,8 @@ export function showsLanding(pathname: string, hashAndSearch: string, session: S
 export function Root() {
   const session = useSession()
   const { pathname, hash, search } = useLocation()
-  if (showsLanding(pathname, hash + search, session)) return <LandingPage />
+  const justSignedOut = useJustSignedOut(!!session && !session.demo)
+  if (showsLanding(pathname, hash + search, session) && !justSignedOut) return <LandingPage />
   const legal = legalPath(pathname)
   if (legal) {
     const Legal = ReadyLegal ?? LazyLegal

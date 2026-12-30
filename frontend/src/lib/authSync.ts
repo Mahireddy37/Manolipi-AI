@@ -1,9 +1,11 @@
+import { useSyncExternalStore } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { disablePush } from './push'
 import { supabase } from './supabase'
-import { getSession, setSession, switchWorkspaceOwner } from '../data/store'
+import { getSession, setSession, subscribeSession, switchWorkspaceOwner } from '../data/store'
 import { clearRecentSelection } from './assistantContext'
-import { clearTabAuth } from './tabSession'
+import { attachAuth, detachAuth, hasStoredAuth, storedAuthExpired } from './authStorage'
+import { hasUnsyncedChanges } from './workspaceSync'
 import { updateProfile } from '../data/repository'
 
 function toSession(user: User) {
@@ -12,17 +14,26 @@ function toSession(user: User) {
   return { email, name, demo: false, startedAt: user.last_sign_in_at ?? new Date().toISOString() }
 }
 
-// Set when the user chooses Sign out, until they submit a sign-in or sign-up form again. While it is set, a leftover Supabase
-// session (still being revoked in the background) can never sign the tab back in, and protected pages (e.g. reached with
-// the Back button) send the visitor to the public landing page rather than to Login.
+// Set when the user chooses Sign out, until they sign in again (here or in another tab). While it is set, a leftover Supabase
+// session (still being revoked in the background) can never sign the browser back in.
 let leftOnPurpose = false
-/** True after the user signed out in this tab and has not started signing in again. */
-export const signedOutByUser = () => leftOnPurpose
+
+// A stored session whose access token has run out may have been revoked meanwhile, so protected pages wait until Supabase has
+// renewed or rejected it. With no answer (offline) they open after a few seconds with the browser's own copy of the workspace.
+const RENEW_WAIT_MS = 5000
+let ready = !supabase || !storedAuthExpired()
+const readyListeners = new Set<() => void>()
+const settle = () => { if (!ready) { ready = true; readyListeners.forEach((l) => l()) } }
+/** False while a stored but expired session is being renewed at start-up. */
+export const useAuthReady = () => useSyncExternalStore((l) => { readyListeners.add(l); return () => { readyListeners.delete(l) } }, () => ready, () => ready)
 
 /** Mirrors the Supabase auth session into the app's session store. Returns an unsubscribe function. */
 export function startAuthSync(): () => void {
   if (!supabase) return () => {}
   const apply = (rawUser: User | null) => {
+    // No session although one is still stored: it could not be renewed yet (offline), or another tab has just signed in.
+    // Supabase deletes the stored session when it is really over, so this is not a sign-out; the client keeps retrying.
+    if (!rawUser && hasStoredAuth()) return
     // Defence in depth: Supabase issues no session to unconfirmed users, but never trust one that lacks confirmation.
     const user = rawUser && rawUser.email_confirmed_at ? rawUser : null
     if (user && leftOnPurpose) return // the session being revoked after Sign out: never let it sign the tab back in
@@ -38,31 +49,38 @@ export function startAuthSync(): () => void {
       clearRecentSelection()
     }
   }
-  supabase.auth.getSession().then(({ data }) => apply(data.session?.user ?? null))
+  // Another tab signed in or out (store.ts has already taken over its session and workspace).
+  const follow = () => { if (!getSession()) clearRecentSelection(); else if (leftOnPurpose) void readyForSignIn() }
+  const unfollow = subscribeSession(follow)
+  follow()
+  const giveUp = window.setTimeout(settle, RENEW_WAIT_MS)
+  supabase.auth.getSession().then(({ data }) => apply(data.session?.user ?? null)).catch(() => undefined).finally(settle)
   const { data } = supabase.auth.onAuthStateChange((_event, session) => apply(session?.user ?? null))
-  return () => data.subscription.unsubscribe()
+  return () => { unfollow(); window.clearTimeout(giveUp); data.subscription.unsubscribe() }
 }
 
 const withinMs = <T,>(p: Promise<T>, ms: number) => Promise.race([p.then(() => undefined, () => undefined), new Promise<void>((r) => setTimeout(r, ms))])
 let revoking: Promise<void> = Promise.resolve()
 
 /**
- * Signs this tab out. Everything the user can see or reach changes at once, with no network wait: the session record,
- * the workspace copy in memory and the assistant context are cleared before this returns, so the caller can go straight
- * to the landing page, even while the backend or Supabase is slow or down. Then, in the background, this device's push
- * subscription is removed (RLS still needs the session for that) and the Supabase refresh token is revoked, after which the
- * tab's sign-in records are wiped. The returned promise settles when that background work is done (or gave up).
+ * Signs this browser out, in every tab. Everything the user can see or reach changes at once, with no network wait: the
+ * stored tokens, the session record, the cached workspace and the assistant context are cleared before this returns, and the
+ * route guards show Login, even while the backend or Supabase is slow or down. (A cached workspace with edits that have not
+ * reached the database is kept for that account's next sign-in, so no work is lost.) Then, in the background, this device's
+ * push subscription is removed (RLS still needs the session for that) and the Supabase session is revoked.
+ * The returned promise settles when that background work is done (or gave up).
  */
 export function signOut(): Promise<void> {
   leftOnPurpose = true
+  const synced = !hasUnsyncedChanges()
+  detachAuth()
   setSession(null)
-  switchWorkspaceOwner(null)
+  switchWorkspaceOwner(null, synced)
   clearRecentSelection()
   try { localStorage.removeItem('mindflow.calendar.v1') } catch { /* last-viewed calendar date/view is cleared on explicit sign-out */ }
   revoking = (async () => {
     await withinMs(disablePush(), 5000) // this device must stop receiving this account's reminders
-    if (supabase) await withinMs(supabase.auth.signOut({ scope: 'local' }), 5000) // this tab/device only; other devices stay signed in
-    if (!getSession()) clearTabAuth() // Supabase normally removed its tokens already; this also covers an unreachable server
+    if (supabase) await withinMs(supabase.auth.signOut({ scope: 'local' }), 5000) // this browser only; other devices stay signed in
   })()
   return revoking
 }
@@ -73,6 +91,7 @@ export function signOut(): Promise<void> {
  */
 export async function readyForSignIn(): Promise<void> {
   await revoking
+  attachAuth()
   leftOnPurpose = false
 }
 

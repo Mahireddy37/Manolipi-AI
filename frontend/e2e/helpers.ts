@@ -18,11 +18,17 @@ export async function login(page: Page, email: string, password = 'Password123!'
   await expect(page.getByRole('heading', { name: /good (morning|afternoon|evening)|welcome/i }).first()).toBeVisible()
 }
 
-/** Sign out lands on the public landing page at "/". */
+/** Makes the stored access token look expired, as after a long absence. */
+export const expireToken = (page: Page) => page.evaluate(() => {
+  const k = Object.keys(localStorage).find((x) => /^sb-.*-auth-token$/.test(x))!
+  localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), expires_at: 1, expires_in: 0 }))
+})
+
+/** Sign out lands on the sign-in page. */
 export async function signOut(page: Page) {
   await page.getByTitle('Sign out').click()
-  await expect(page).toHaveURL(/localhost:4173\/$/)
-  await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 }
 
 /** Creates a task through Quick Capture on the Dashboard (real UI path). */

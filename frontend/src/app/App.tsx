@@ -2,10 +2,13 @@ import { lazy, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Shell } from '../components/layout/Shell'
 import { ConfirmEmailPage, LoginPage, RegisterPage, RequireAuth, ResetPasswordPage, UpdatePasswordPage } from '../features/auth/AuthPages'
+import { DelayedFallback } from '../components/ui/DelayedFallback'
 import { useSession } from '../data/hooks'
 import { LandingPage } from '../features/landing/LandingPage'
+import { useAuthReady } from '../lib/authSync'
 import { useHydration } from '../lib/workspaceSync'
 import { Providers } from './providers'
+import { useJustSignedOut } from './useJustSignedOut'
 
 // The signed-in application chunk. It is loaded only for the auth pages and protected routes (see Root.tsx); the public
 // landing page never pulls it in. Each workspace page is its own chunk, fetched on first visit and warmed while idle.
@@ -46,13 +49,20 @@ function useWarmPages(enabled: boolean) {
   }, [enabled])
 }
 
-/** Signed out, "/" is the public landing page; every other protected path still goes to Login. Signed in, "/" is the dashboard. */
+/**
+ * Signed out, "/" is the public landing page; every other protected path still goes to Login (so does "/" right after signing
+ * out). Signed in, "/" is the dashboard.
+ */
 function ProtectedLayout() {
   const session = useSession()
   const { pathname } = useLocation()
   const hydration = useHydration()
   useWarmPages(!!session && !session.demo && hydration !== 'loading' && hydration !== 'idle')
-  if ((!session || session.demo) && pathname === '/') return <LandingPage />
+  const signedIn = !!session && !session.demo
+  const justSignedOut = useJustSignedOut(signedIn)
+  const authReady = useAuthReady()
+  if (!signedIn && pathname === '/' && !justSignedOut) return <LandingPage />
+  if (signedIn && !authReady) return <DelayedFallback />
   return <RequireAuth><Shell /></RequireAuth>
 }
 

@@ -1,4 +1,4 @@
-import { DEMO_STRINGS, expect, login, signOut, test } from './helpers'
+import { DEMO_STRINGS, expect, expireToken, login, signOut, test } from './helpers'
 
 test.describe('unauthenticated visitors', () => {
   test('every protected route redirects to the sign-in page', async ({ page }) => {
@@ -78,15 +78,6 @@ test.describe('sessions', () => {
     await expect(p2.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible() // signed out: the public landing page, no app data
     await fresh.close()
   })
-  test('a new tab in the same browser starts signed out (tab-scoped sessions)', async ({ context, page, sb }) => {
-    sb.addUser('a@example.test')
-    await login(page, 'a@example.test')
-    const tab = await context.newPage()
-    await tab.goto('/')
-    await expect(tab.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible()
-    await tab.goto('/notes')
-    await expect(tab).toHaveURL(/\/login$/)
-  })
   test('sign out ends the session; the back button cannot reopen the app', async ({ page, sb }) => {
     sb.addUser('a@example.test')
     await login(page, 'a@example.test')
@@ -103,9 +94,9 @@ test.describe('sessions', () => {
     sb.failAuthUser = true
     // Revoke first: a background sync run may refresh the token the moment it looks expired, and that refresh must fail.
     sb.users.delete('a@example.test') // refresh with the old refresh token now fails too
-    await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (/^sb-.*auth-token/.test(k)) { const v = JSON.parse(sessionStorage.getItem(k)!); v.expires_at = 1; v.expires_in = 0; sessionStorage.setItem(k, JSON.stringify(v)) } })
-    await page.reload()
-    await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible() // signed out: the public landing page, no app data
+    await expireToken(page)
+    await page.goto('/tasks/all') // the open page may already have noticed and signed out: both ways end on Login
+    await expect(page).toHaveURL(/\/login$/)
     await page.goto('/notes')
     await expect(page).toHaveURL(/\/login$/)
   })

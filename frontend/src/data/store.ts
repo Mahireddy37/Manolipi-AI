@@ -1,7 +1,7 @@
 // Browser-persisted workspace store. The UI never touches localStorage directly: it reads state through
 // hooks.ts and mutates it through repository.ts, so a FastAPI client can replace this module later.
 import type { Session, WorkspaceState } from './types'
-import './../lib/tabSession' // clears sign-in records of a restored tab before they are read below
+import '../lib/authStorage' // settles the stored sign-in records before they are read below
 import { createEmptyState } from './emptyState'
 
 const BASE_KEY = 'mindflow.workspace.v1'
@@ -11,7 +11,7 @@ const SESSION_KEY = 'mindflow.session.v1'
 const ACTIVE_KEY = 'mindflow.workspace.active.v1'
 const ADOPTED_KEY = 'mindflow.workspace.adopted.v1'
 const scopedKey = (userId: string | null) => (userId ? `${BASE_KEY}:${userId}` : `${BASE_KEY}:signed-out`)
-const readActive = (): string | null => { try { return sessionStorage.getItem(ACTIVE_KEY) } catch { return null } }
+const readActive = (): string | null => { try { return localStorage.getItem(ACTIVE_KEY) } catch { return null } }
 let KEY = readActive() ? scopedKey(readActive()) : BASE_KEY
 
 export type PersistStatus = 'ok' | 'error'
@@ -104,13 +104,15 @@ export function replaceState(next: WorkspaceState): void {
 /**
  * Called when the signed-in account changes (or on sign-out, with null). Loads that account's own workspace copy.
  * Data saved before accounts were separated (the old shared key) is handed to the first account that signs in.
+ * `forget` also deletes the browser copy being left (Sign out, once everything in it has reached the database).
  */
-export function switchWorkspaceOwner(userId: string | null): void {
+export function switchWorkspaceOwner(userId: string | null, forget = false): void {
   const next = scopedKey(userId)
   if (next === KEY) return
   try {
-    if (userId) sessionStorage.setItem(ACTIVE_KEY, userId)
-    else sessionStorage.removeItem(ACTIVE_KEY)
+    if (forget && KEY.startsWith(`${BASE_KEY}:`)) { localStorage.removeItem(KEY); localStorage.removeItem(tombKey()) }
+    if (userId) localStorage.setItem(ACTIVE_KEY, userId)
+    else localStorage.removeItem(ACTIVE_KEY)
     if (userId && localStorage.getItem(next) === null && !localStorage.getItem(ADOPTED_KEY)) {
       const legacy = localStorage.getItem(BASE_KEY)
       if (legacy) { localStorage.setItem(next, legacy); localStorage.removeItem(BASE_KEY) }
@@ -122,10 +124,24 @@ export function switchWorkspaceOwner(userId: string | null): void {
   state = load()
   emit()
 }
+/** Which workspace copy is loaded. Lets slow work notice that the account changed under it. */
+export const workspaceKey = () => KEY
+
+/** Takes over the sign-in another tab just wrote: that account's workspace first, then the session itself. */
+function followOtherTabs(): void {
+  const owner = readActive()
+  if (KEY !== scopedKey(owner) && (owner || KEY !== BASE_KEY)) {
+    KEY = scopedKey(owner)
+    state = load()
+    emit()
+  }
+  sessionListeners.forEach((l) => l())
+}
 
 // Keep several tabs in sync.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
+    if (e.key === SESSION_KEY || e.key === ACTIVE_KEY || e.key === null) return followOtherTabs() // signed in or out elsewhere
     if (e.key === KEY && e.newValue) {
       try {
         state = JSON.parse(e.newValue) as WorkspaceState
@@ -135,12 +151,14 @@ if (typeof window !== 'undefined') {
       }
     }
   })
+  // A page the browser kept frozen for Back/Forward missed those events.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) followOtherTabs() })
 }
 
-// ---- Demo session (never stores a password) ----
+// ---- Session record, shared by every tab (never stores a password) ----
 export function getSession(): Session | null {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY)
+    const raw = localStorage.getItem(SESSION_KEY)
     return raw ? (JSON.parse(raw) as Session) : null
   } catch {
     return null
@@ -148,8 +166,8 @@ export function getSession(): Session | null {
 }
 export function setSession(s: Session | null): void {
   try {
-    if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s))
-    else sessionStorage.removeItem(SESSION_KEY)
+    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s))
+    else localStorage.removeItem(SESSION_KEY)
   } catch {
     /* ignore */
   }
@@ -165,7 +183,7 @@ let cachedSession: Session | null = null
 export function getSessionSnapshot(): Session | null {
   let raw: string | null = null
   try {
-    raw = sessionStorage.getItem(SESSION_KEY)
+    raw = localStorage.getItem(SESSION_KEY)
   } catch {
     /* ignore */
   }

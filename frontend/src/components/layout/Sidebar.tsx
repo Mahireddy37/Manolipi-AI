@@ -128,10 +128,7 @@ export function Sidebar({ onNavigate, collapsed = false, onToggle }: { onNavigat
             type="button"
             aria-label="Sign out"
             title="Sign out"
-            onClick={() => {
-              void signOut() // the tab is signed out immediately; revoking the session finishes in the background
-              navigate('/', { replace: true }) // straight to the public landing page, no waiting on the network
-            }}
+            onClick={() => void signOut()} // signed out at once (the route guards show Login); revoking finishes in the background
             className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
           >
             <LogOut size={16} />

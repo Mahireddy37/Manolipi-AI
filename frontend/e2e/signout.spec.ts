@@ -1,11 +1,11 @@
 import { expect, login, test } from './helpers'
 import { API } from './fakeSupabase'
 
-// Sign out from the sidebar: instant, lands on the public landing page, and nothing signed-in can be reached afterwards.
+// Sign out from the sidebar: instant, lands on the sign-in page, and nothing signed-in can be reached afterwards.
 test.describe('sign out', () => {
   test.beforeEach(({ sb }) => { sb.addUser('a@example.test') })
 
-  test('goes straight to the landing page without waiting for the network, and Back never reopens the app', async ({ page, context }) => {
+  test('goes straight to the sign-in page without waiting for the network, and Back never reopens the app', async ({ page, context }) => {
     await login(page, 'a@example.test')
     await page.goto('/notes')
     await page.getByRole('link', { name: 'Tasks' }).click()
@@ -15,11 +15,11 @@ test.describe('sign out', () => {
     await context.route(`${API}/**`, () => { /* backend asleep */ })
     const started = Date.now()
     await page.getByTitle('Sign out').click()
-    await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     expect(Date.now() - started).toBeLessThan(1500)
-    await expect(page).toHaveURL(/localhost:4173\/$/)
+    await expect(page).toHaveURL(/\/login$/)
     await expect(page.getByText('Loading…')).toHaveCount(0)
-    expect(await page.evaluate(() => sessionStorage.getItem('mindflow.session.v1'))).toBeNull()
+    expect(await page.evaluate(() => localStorage.getItem('mindflow.session.v1'))).toBeNull()
 
     for (let i = 0; i < 3; i++) { // every earlier signed-in page in the history
       await page.goBack().catch(() => undefined)
@@ -33,10 +33,11 @@ test.describe('sign out', () => {
   test('the session is revoked in the background, Sign in opens /login, and signing in again lands on the dashboard', async ({ page, sb }) => {
     await login(page, 'a@example.test')
     await page.getByTitle('Sign out').click()
-    await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible()
-    await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).filter((k) => /^sb-.*auth-token/.test(k)).length)).toBe(0)
+    await expect(page).toHaveURL(/\/login$/)
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => /^sb-.*auth-token/.test(k)).length)).toBe(0)
+    await page.goto('/')
     await page.reload()
-    await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible() // "/" stays the landing page after a refresh
+    await expect(page.getByRole('heading', { level: 1, name: /Think clearly/ })).toBeVisible() // "/" is the landing page again, also after a refresh
     await page.getByRole('link', { name: 'Sign In' }).first().click()
     await expect(page).toHaveURL(/\/login$/)
     await page.getByLabel('Email').fill('a@example.test')

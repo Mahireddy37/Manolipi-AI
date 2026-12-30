@@ -5,8 +5,9 @@
 // mirror deletes only records deleted in this browser (tombstones), never rows it simply has not seen yet.
 import { useSyncExternalStore } from 'react'
 import { blocksOf } from '../data/editorDoc'
-import { clearTombstones, getSession, getState, getTombstones, replaceState, subscribe } from '../data/store'
+import { clearTombstones, getSession, getState, getTombstones, replaceState, subscribe, subscribeSession } from '../data/store'
 import type { WorkspaceState } from '../data/types'
+import { hasStoredAuth } from './authStorage'
 import { setIdScope, toDbId } from './dbIds'
 import { supabase } from './supabase'
 import { applyRemote, type Kind, type RemoteChanges } from './workspaceMerge'
@@ -256,16 +257,26 @@ export function flushSync(): Promise<boolean> {
   return run()
 }
 
+/** True when this browser may hold work the database does not have yet (including when that cannot be told). */
+export function hasUnsyncedChanges(): boolean {
+  const s = getState()
+  return !hydratedFor || getTombstones().length > 0 || hashes.get('profile') !== JSON.stringify([s.profile, s.settings])
+    || (Object.keys(TABLE_OF) as Exclude<Kind, 'notifications'>[]).some((kind) => s[kind].some((x) => isPending(kind, x)))
+}
+
 /** Call once. Mirrors every local change (debounced) while a real Supabase session exists. */
 export function startWorkspaceSync(): () => void {
   if (!supabase) return () => {}
   const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(() => void run(), 1500) }
   const unsub = subscribe(schedule)
+  const reset = () => { workspaceId = null; userId = null; hydratedFor = null; hashes.clear(); committed.clear(); fromRemote = new WeakSet(); setHydration('idle'); setStatus({ state: 'off' }) }
+  const unsubSession = subscribeSession(() => { if (!getSession()) reset() }) // also a sign-out in another tab
   const { data } = supabase.auth.onAuthStateChange((_e, session) => {
-    if (!session) { workspaceId = null; userId = null; hydratedFor = null; hashes.clear(); committed.clear(); fromRemote = new WeakSet(); setHydration('idle'); setStatus({ state: 'off' }) } else { schedule(); window.setTimeout(() => void run(), 250) }
+    if (session) { schedule(); window.setTimeout(() => void run(), 250) }
+    else if (!hasStoredAuth()) reset() // still stored: it just could not be renewed yet (offline)
   })
   schedule()
-  return () => { unsub(); data.subscription.unsubscribe(); window.clearTimeout(timer) }
+  return () => { unsub(); unsubSession(); data.subscription.unsubscribe(); window.clearTimeout(timer) }
 }
 
 // ───────────────────────── changes from elsewhere ─────────────────────────

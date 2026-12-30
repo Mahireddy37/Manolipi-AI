@@ -18,8 +18,7 @@ test.describe('live updates', () => {
 
   test('a change made in one tab appears in the other without a reload', async ({ context, page, sb }) => {
     await login(page, 'a@example.test')
-    const other = await context.newPage()
-    await login(other, 'a@example.test')
+    const other = await context.newPage() // already signed in: tabs share the session
     await other.goto('/tasks/all')
     await expect.poll(() => sb.joinedChannels).toBe(4)
     await addTaskViaCapture(page, 'Written in the first tab')
@@ -33,8 +32,7 @@ test.describe('live updates', () => {
 
   test('after a dropped connection the app reconnects by itself, catches up and shows no lasting warning', async ({ context, page, sb }) => {
     await login(page, 'a@example.test')
-    const other = await context.newPage()
-    await login(other, 'a@example.test')
+    const other = await context.newPage() // already signed in: tabs share the session
     await other.goto('/tasks/all')
     await expect.poll(() => sb.joinedChannels).toBe(4)
     sb.dropRealtime()

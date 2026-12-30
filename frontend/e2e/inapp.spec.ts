@@ -99,6 +99,7 @@ test.describe('in-app notifications', () => {
     await expect(page.getByLabel('1 unseen')).toBeVisible() // the badge is there as soon as the app opens
     await page.goto('/notifications')
     await expect(page.getByText('Missed while closed').first()).toBeVisible()
+    await expect.poll(() => sb.joinedChannels).toBe(2) // the reloaded page is listening again
     const row = notif(3, ws)
     sb.rows('notifications').push(row)
     sb.broadcast('notifications', 'INSERT', [row], null)

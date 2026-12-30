@@ -64,7 +64,7 @@ The AI assistant answers only from the signed-in user's own notes, tasks, events
 | **AI Assistant** | Streaming chat, per-user conversation history, scope selector (workspace, note, tasks), context attach, cited answers, how-to answers about the app, overlap detection, free-slot suggestions for pending tasks, confirmable task and reminder proposals |
 | **Search** | Global search (Ctrl+K) over notes and tasks |
 | **Settings** | Profile, time zone, theme (system, light, dark), accessibility (larger text, high contrast, reduce motion), AI privacy, export and import, delete data |
-| **Authentication** | Email and password through Supabase Auth, password reset, tab-scoped sessions |
+| **Authentication** | Email and password through Supabase Auth, password reset, persistent sessions shared across tabs |
 
 ### Planned (not implemented)
 
@@ -149,7 +149,7 @@ Mindflow/
         ├── data/             # store, repository, selectors, schedule, holidays, ...
         ├── features/         # assistant, auth, calendar, dashboard, notes,
         │                     # notifications, reminders, search, settings, tasks
-        ├── lib/              # supabase, authSync, tabSession, workspaceSync, ...
+        ├── lib/              # supabase, authSync, authStorage, workspaceSync, ...
         └── styles/
 ```
 
@@ -178,7 +178,7 @@ Mindflow/
 
 - `supabase`: the client, created only when the environment is configured.
 - `authSync`: auth state handling.
-- `tabSession`: tab-scoped session storage.
+- `authStorage`: where the sign-in is stored.
 - `workspaceSync`: one-way browser → Supabase mirror.
 - `assistantContext`: builds context for the assistant.
 - `dbIds`: ID helpers.
@@ -315,10 +315,10 @@ RLS is enabled on the workspace tables. Policies scope rows to the owning user o
 ## Authentication and Session Management
 
 - **Provider:** Supabase Auth (email and password), with registration, password reset and email confirmation routes.
-- **Tab-scoped sessions:** the session is held in `sessionStorage`, so a new browser tab or a reopened browser starts at the sign-in page. A refresh in the same tab keeps the session.
+- **Persistent sessions:** the Supabase session is held in `localStorage`, so a refresh, a new tab or a reopened browser stays signed in until the user signs out or the session is revoked. Access tokens renew automatically. On a shared computer, sign out when you finish.
 - **Post-login redirect:** a successful sign-in always lands on the Dashboard (`/`).
 - **Route guard:** `RequireAuth` protects the app shell.
-- **Sign-out:** local scope (`signOut({ scope: 'local' })`), which ends only the current tab's session.
+- **Sign-out:** local scope (`signOut({ scope: 'local' })`), which ends the session in every tab of this browser and opens the sign-in page. Other devices stay signed in. The cached workspace is deleted unless it holds edits that have not reached the database.
 - **Per-account workspace:** data is stored under `mindflow.workspace.v1:<userId>`, and switching accounts switches workspaces.
 - **Backend:** every `/api/ai/*` request needs a valid Bearer token. The token's user identity is used for all queries.
 - **Demo mode:** without Supabase configuration, the frontend falls back to a local demo session.

@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import './tabSession' // must run before the client reads its stored session
+import { authStorage } from './authStorage' // must run before the client reads its stored session
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -22,7 +22,7 @@ export const authConfigured = real(url) && real(anonKey)
 /** Browser client. Uses only the public anon key; row access is enforced by RLS. Never put the service-role key here. */
 export const supabase = authConfigured
   ? createClient(url!, anonKey!, {
-      auth: { storage: typeof window !== 'undefined' ? window.sessionStorage : undefined, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      auth: { storage: typeof window !== 'undefined' ? authStorage : undefined, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
       global: { headers: { 'x-client-id': CLIENT_ID } },
       // One WebSocket per tab, opened only when lib/realtime.ts subscribes (after sign-in). The client renews its token on refresh.
       realtime: { reconnectAfterMs: (tries: number) => reconnectDelay(tries), heartbeatIntervalMs: 25_000, heartbeatCallback: (s: Heartbeat) => heartbeatListeners.forEach((l) => l(s)) },

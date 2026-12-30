@@ -33,12 +33,12 @@ const { render, PAGES } = await import(pathToFileURL(resolve(ssrDir, 'prerender.
 
 // 3. A tiny blocking boot script, inlined (no extra request) and allowed by the page's CSP through its hash. Before first
 //    paint it applies the visitor's landing theme (no light flash for dark-mode visitors). On the landing page only, for a
-//    signed-in tab or a Supabase email link, it hides the prerendered landing page so the app can render instead (no flash
+//    signed-in visitor or a Supabase email link, it hides the prerendered landing page so the app can render instead (no flash
 //    of the wrong page) and starts fetching the application chunk right away. Legal pages show the same for everyone.
-//    It mirrors src/lib/tabSession.ts (stale heartbeat = signed out), src/data/store.ts and src/app/Root.tsx.
+//    It mirrors src/lib/authStorage.ts (a session record counts only with stored tokens), src/data/store.ts and src/app/Root.tsx.
 const theme = `var t=localStorage.getItem('mindflow.landing.theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.dataset.theme=t`
-const landingBoot = `(function(){try{var d=document.documentElement,s=null,h=+sessionStorage.getItem('mindflow.tab.lastActive.v1')||0;` +
-  `if(!(h&&Date.now()-h>120000)){var r=sessionStorage.getItem('mindflow.session.v1');s=r&&JSON.parse(r)}` +
+const landingBoot = `(function(){try{var d=document.documentElement,s=null;` +
+  `if(Object.keys(localStorage).some(function(k){return/^sb-.*-auth-token$/.test(k)})){var r=localStorage.getItem('mindflow.session.v1');s=r&&JSON.parse(r)}` +
   `if((s&&!s.demo)||/(^|[#&?])(access_token|error_code|code)=/.test(location.hash+location.search)){d.classList.add('mf-app');` +
   `${JSON.stringify(appPreloads)}.forEach(function(u){var l=document.createElement('link');l.rel='modulepreload';l.crossOrigin='';l.href=u;document.head.appendChild(l)});return}` +
   `${theme}}catch(e){}})()`

@@ -6,7 +6,7 @@ import { Field, Input, PasswordInput } from '../../components/ui/Form'
 import { Banner } from '../../components/ui/Display'
 import { useSession } from '../../data/hooks'
 import { supabase, authConfigured, initialLinkError, initialLinkHadToken, linkErrorMessage } from '../../lib/supabase'
-import { readyForSignIn, resendConfirmation, signedOutByUser, signOut, isNotConfirmed, NOT_CONFIRMED_MSG } from '../../lib/authSync'
+import { readyForSignIn, resendConfirmation, signOut, isNotConfirmed, NOT_CONFIRMED_MSG } from '../../lib/authSync'
 
 function AuthFrame({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
@@ -336,7 +336,6 @@ export function UpdatePasswordPage() {
 export function RequireAuth({ children }: { children: ReactNode }) {
   const session = useSession()
   const loc = useLocation()
-  // After Sign out (including Back to a page they had open) the visitor goes to the public landing page; otherwise to Login.
-  if (!session || session.demo) return signedOutByUser() ? <Navigate to="/" replace /> : <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
+  if (!session || session.demo) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
   return <>{children}</>
 }

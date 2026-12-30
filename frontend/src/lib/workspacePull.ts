@@ -1,7 +1,7 @@
 // Loads the signed-in user's workspace from Supabase (RLS limits every query to their own rows) and merges it into the
 // browser store. This runs before the one-way mirror is allowed to write, so an empty browser can never wipe database rows.
 // The same row mappers serve realtime updates (fetchRecords), which read only the records an event named.
-import { addTombstones, getState, getTombstones, replaceState } from '../data/store'
+import { addTombstones, getState, getTombstones, replaceState, workspaceKey } from '../data/store'
 import type { AppNotification, CalendarEvent, Folder, Note, Reminder, Settings, Task, WorkspaceState } from '../data/types'
 import { toDbId } from './dbIds'
 import { supabase } from './supabase'
@@ -152,6 +152,7 @@ const idsOf = (st: WorkspaceState) => [...st.folders, ...st.notes, ...st.tasks, 
  * Returns the records that came from the database unchanged (the mirror must not upload those back).
  */
 export async function hydrateWorkspace(workspaceId: string, userId: string): Promise<Set<object>> {
+  const owner = workspaceKey()
   // Rows the user deletes while the pull is in flight must not come back from the (older) remote copy.
   const before = new Set(await Promise.all(idsOf(getState()).map(toDbId)))
   const remote = await fetchRemote(workspaceId, userId)
@@ -159,6 +160,7 @@ export async function hydrateWorkspace(workspaceId: string, userId: string): Pro
   const ids = new Map<string, string>()
   const everyId = idsOf(local)
   for (const id of [...everyId, ...Object.keys(LEGACY_SEED.folders), ...Object.keys(LEGACY_SEED.notes), ...Object.keys(LEGACY_SEED.tasks)]) ids.set(id, await toDbId(id))
+  if (workspaceKey() !== owner) throw new Error('The account changed while loading') // e.g. Sign out: these rows must not be stored
   const still = new Set(everyId.map((id) => ids.get(id)))
   const tombs = await Promise.all(getTombstones().map(toDbId))
   const deletedMeanwhile = new Set([...[...before].filter((id) => !still.has(id)), ...tombs])

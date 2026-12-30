@@ -16,7 +16,7 @@ async function signIn(page: Page, u: { email: string; pass: string }) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL(/localhost:4173\/$/, { timeout: 20_000 })
 }
-const token = (page: Page) => page.evaluate(() => { const k = Object.keys(sessionStorage).find((x) => /^sb-.*auth-token$/.test(x)); return k ? (JSON.parse(sessionStorage.getItem(k)!).access_token as string) : '' })
+const token = (page: Page) => page.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^sb-.*auth-token$/.test(x)); return k ? (JSON.parse(localStorage.getItem(k)!).access_token as string) : '' })
 
 test('two real accounts are isolated end to end', async ({ browser }) => {
   const title = `e2e-private-${Date.now()}`
