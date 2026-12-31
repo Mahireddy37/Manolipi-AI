@@ -1,12 +1,10 @@
-import { useSyncExternalStore } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { disablePush } from './push'
 import { supabase } from './supabase'
-import { getSession, setSession, subscribeSession, switchWorkspaceOwner } from '../data/store'
+import { getSession, getState, replaceState, setSession, subscribeSession, switchWorkspaceOwner } from '../data/store'
 import { clearRecentSelection } from './assistantContext'
 import { attachAuth, detachAuth, hasStoredAuth, storedAuthExpired } from './authStorage'
 import { hasUnsyncedChanges } from './workspaceSync'
-import { updateProfile } from '../data/repository'
 
 function toSession(user: User) {
   const email = user.email ?? ''
@@ -18,14 +16,26 @@ function toSession(user: User) {
 // session (still being revoked in the background) can never sign the browser back in.
 let leftOnPurpose = false
 
-// A stored session whose access token has run out may have been revoked meanwhile, so protected pages wait until Supabase has
-// renewed or rejected it. With no answer (offline) they open after a few seconds with the browser's own copy of the workspace.
-const RENEW_WAIT_MS = 5000
-let ready = !supabase || !storedAuthExpired()
-const readyListeners = new Set<() => void>()
-const settle = () => { if (!ready) { ready = true; readyListeners.forEach((l) => l()) } }
-/** False while a stored but expired session is being renewed at start-up. */
-export const useAuthReady = () => useSyncExternalStore((l) => { readyListeners.add(l); return () => { readyListeners.delete(l) } }, () => ready, () => ready)
+// The app opens at once with the stored sign-in and that account's own cached workspace; it never waits for Supabase. An access
+// token that has run out is renewed in the background, which also proves the session is still good. One that has not run out is
+// checked with the auth server once per visit. Either way a session that is over ends on Login, with its cached copy removed.
+// Until then only this browser's copy is on screen: every database and backend request still needs a token the server accepts.
+let checked = !supabase || storedAuthExpired()
+async function checkSession(): Promise<void> {
+  if (checked || !supabase) return
+  checked = true
+  const denied = (e: { status?: number } | null) => !!e && [400, 401, 403].includes(e.status ?? 0)
+  try {
+    const { data } = await supabase.auth.getSession()
+    if (!data.session) return
+    const { error } = await supabase.auth.getUser() // a revoked session is removed by the client itself
+    if (!denied(error) || !hasStoredAuth()) return
+    const renewed = await supabase.auth.refreshSession()
+    if (!denied(renewed.error)) return // renewed, or no answer (offline): the client keeps retrying
+    const now = await supabase.auth.getSession()
+    if (now.data.session?.refresh_token === data.session.refresh_token) await supabase.auth.signOut({ scope: 'local' })
+  } catch { /* no answer: nothing was proven either way */ }
+}
 
 /** Mirrors the Supabase auth session into the app's session store. Returns an unsubscribe function. */
 export function startAuthSync(): () => void {
@@ -41,11 +51,12 @@ export function startAuthSync(): () => void {
       switchWorkspaceOwner(user.id) // load this account's own workspace copy before anything is shown or synced
       const s = toSession(user)
       const cur = getSession()
-      if (!cur || cur.email !== s.email || cur.demo) updateProfile({ email: s.email, name: s.name })
+      if (!cur || cur.email !== s.email || cur.demo) replaceState({ ...getState(), profile: { ...getState().profile, email: s.email, name: s.name } }) // not an edit by the user
       setSession(s)
     } else if (getSession()) {
+      const synced = !hasUnsyncedChanges()
       setSession(null) // signed out, expired, or a leftover demo session
-      switchWorkspaceOwner(null)
+      switchWorkspaceOwner(null, synced) // work that was never uploaded is kept for this account's next sign-in
       clearRecentSelection()
     }
   }
@@ -53,10 +64,9 @@ export function startAuthSync(): () => void {
   const follow = () => { if (!getSession()) clearRecentSelection(); else if (leftOnPurpose) void readyForSignIn() }
   const unfollow = subscribeSession(follow)
   follow()
-  const giveUp = window.setTimeout(settle, RENEW_WAIT_MS)
-  supabase.auth.getSession().then(({ data }) => apply(data.session?.user ?? null)).catch(() => undefined).finally(settle)
+  supabase.auth.getSession().then(({ data }) => apply(data.session?.user ?? null)).catch(() => undefined).then(checkSession)
   const { data } = supabase.auth.onAuthStateChange((_event, session) => apply(session?.user ?? null))
-  return () => { unfollow(); window.clearTimeout(giveUp); data.subscription.unsubscribe() }
+  return () => { unfollow(); data.subscription.unsubscribe() }
 }
 
 const withinMs = <T,>(p: Promise<T>, ms: number) => Promise.race([p.then(() => undefined, () => undefined), new Promise<void>((r) => setTimeout(r, ms))])

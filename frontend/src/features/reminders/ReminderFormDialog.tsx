@@ -26,7 +26,7 @@ export interface ReminderDraft {
 
 export function ReminderFormDialog({ open, onClose, initial, onSaved }: { open: boolean; onClose: () => void; initial?: ReminderDraft; onSaved?: (r: Reminder) => void }) {
   const ws = useWorkspace()
-  const tzs = useMemo(() => allTimezones(), [])
+  const tzs = useMemo(() => (open ? allTimezones() : []), [open])
   const [title, setTitle] = useState('')
   const [date, setDate] = useState('')
   const [time, setTime] = useState('09:00')

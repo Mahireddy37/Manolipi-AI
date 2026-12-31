@@ -41,3 +41,23 @@ describe('account isolation of the browser workspace', () => {
     expect(titles).not.toContain('Bob private task')
   })
 })
+
+describe('edits waiting for upload and cache clearance', () => {
+  it('remembers edits per account until they are uploaded, and a clean sign-out removes every trace of the copy', () => {
+    store.switchWorkspaceOwner('user-c')
+    const t = repo.createTask({ title: 'Carol' })
+    repo.updateSettings({ theme: 'dark' })
+    store.markSynced()
+    expect(Object.keys(store.getPending()).sort()).toEqual([t.id, 'settings.theme'].sort())
+    store.settlePending((id) => id === t.id)
+    expect(Object.keys(store.getPending())).toEqual([t.id])
+    store.switchWorkspaceOwner('user-d')
+    expect(store.getPending()).toEqual({})
+    expect(store.hasSyncedCopy()).toBe(false)
+    store.switchWorkspaceOwner('user-c')
+    expect(store.hasSyncedCopy()).toBe(true)
+    store.switchWorkspaceOwner(null, true)
+    const left = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k.includes('user-c') || k.includes('signed-out'))
+    expect(left).toEqual([])
+  })
+})

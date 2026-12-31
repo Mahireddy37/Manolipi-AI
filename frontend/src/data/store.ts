@@ -79,6 +79,45 @@ export function addTombstones(ids: string[]): void {
   if (!ids.length) return
   try { localStorage.setItem(tombKey(), JSON.stringify([...new Set([...getTombstones(), ...ids])])) } catch { /* storage unavailable */ }
 }
+
+// What was edited here and has not reached the database yet: record id -> time of the edit, plus `settings.<field>` and
+// `profile.<field>`. It is kept next to the workspace copy, so it survives a reload. The cached workspace is usable before the
+// database copy has been read; this is how that read knows which side is newer (see mergeWorkspace).
+const pendingKey = () => `${KEY}:pending`
+export function getPending(): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem(pendingKey()) ?? '{}') as Record<string, number> } catch { return {} }
+}
+function savePending(p: Record<string, number>): void {
+  try { if (Object.keys(p).length) localStorage.setItem(pendingKey(), JSON.stringify(p)); else localStorage.removeItem(pendingKey()) } catch { /* storage unavailable */ }
+}
+function recordEdits(before: WorkspaceState, after: WorkspaceState) {
+  const edited: string[] = []
+  for (const k of ['folders', 'notes', 'tasks', 'events', 'reminders'] as const) {
+    if (before[k] === after[k]) continue
+    const old = new Map<string, object>(before[k].map((x) => [x.id, x]))
+    for (const x of after[k]) if (old.get(x.id) !== x) edited.push(x.id)
+  }
+  for (const k of ['settings', 'profile'] as const) {
+    if (before[k] === after[k]) continue
+    const a = before[k] as unknown as Record<string, unknown>, b = after[k] as unknown as Record<string, unknown>
+    for (const f of Object.keys(b)) if (a[f] !== b[f]) edited.push(`${k}.${f}`)
+  }
+  if (edited.length) savePending({ ...getPending(), ...Object.fromEntries(edited.map((id) => [id, Date.now()])) })
+}
+/** Called after an upload: forgets every edit that `still` no longer reports as waiting. */
+export function settlePending(still: (id: string) => boolean): void {
+  const p = getPending()
+  const left = Object.entries(p).filter(([id]) => still(id))
+  if (left.length !== Object.keys(p).length) savePending(Object.fromEntries(left))
+}
+
+// Set once this copy has been loaded from the database, i.e. it is a real cache and not just an empty start.
+const syncedKey = () => `${KEY}:synced`
+export const hasSyncedCopy = (): boolean => { try { return localStorage.getItem(syncedKey()) !== null } catch { return false } }
+export const markSynced = (): void => { try { localStorage.setItem(syncedKey(), String(Date.now())) } catch { /* storage unavailable */ } }
+/** Theme and accessibility choices for the boot script (scripts/prerender.mjs), so the first frame already looks right. */
+export const BOOT_PREFS_KEY = 'mindflow.boot.prefs.v1'
+
 function recordDeletions(before: WorkspaceState, after: WorkspaceState) {
   const now = new Set(recordIds(after))
   const removed = recordIds(before).filter((id) => !now.has(id))
@@ -90,6 +129,7 @@ export function mutate(fn: (s: WorkspaceState) => WorkspaceState): boolean {
   const prev = state
   state = fn(state)
   recordDeletions(prev, state)
+  recordEdits(prev, state)
   persist()
   emit()
   return persistStatus === 'ok'
@@ -110,7 +150,7 @@ export function switchWorkspaceOwner(userId: string | null, forget = false): voi
   const next = scopedKey(userId)
   if (next === KEY) return
   try {
-    if (forget && KEY.startsWith(`${BASE_KEY}:`)) { localStorage.removeItem(KEY); localStorage.removeItem(tombKey()) }
+    if (forget && KEY.startsWith(`${BASE_KEY}:`)) for (const k of [KEY, tombKey(), pendingKey(), syncedKey()]) localStorage.removeItem(k)
     if (userId) localStorage.setItem(ACTIVE_KEY, userId)
     else localStorage.removeItem(ACTIVE_KEY)
     if (userId && localStorage.getItem(next) === null && !localStorage.getItem(ADOPTED_KEY)) {
@@ -118,7 +158,7 @@ export function switchWorkspaceOwner(userId: string | null, forget = false): voi
       if (legacy) { localStorage.setItem(next, legacy); localStorage.removeItem(BASE_KEY) }
       localStorage.setItem(ADOPTED_KEY, userId)
     }
-    if (!userId) localStorage.removeItem(next) // nothing is kept for the signed-out state
+    if (!userId) for (const k of [next, `${next}:deleted`, `${next}:pending`, `${next}:synced`, BOOT_PREFS_KEY]) localStorage.removeItem(k) // nothing is kept for the signed-out state
   } catch { /* storage unavailable */ }
   KEY = next
   state = load()
@@ -126,6 +166,8 @@ export function switchWorkspaceOwner(userId: string | null, forget = false): voi
 }
 /** Which workspace copy is loaded. Lets slow work notice that the account changed under it. */
 export const workspaceKey = () => KEY
+/** True when the loaded workspace copy is this account's own. */
+export const ownsWorkspace = (userId: string) => KEY === scopedKey(userId)
 
 /** Takes over the sign-in another tab just wrote: that account's workspace first, then the session itself. */
 function followOtherTabs(): void {

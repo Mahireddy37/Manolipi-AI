@@ -4,15 +4,17 @@ import { Menu as MenuIcon, X } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { Logo } from './Logo'
 import { IconButton } from '../ui/Button'
-import { DelayedFallback } from '../ui/DelayedFallback'
+import { PageSkeleton } from '../ui/Skeleton'
 import { useFocusTrap } from '../ui/useFocusTrap'
 import { usePersistStatus } from '../../data/hooks'
 import { useHydration } from '../../lib/workspaceSync'
 import { LiveStatus } from './LiveStatus'
 
-export function Shell() {
+/** `startCollapsed` is only passed at build time, when the static boot copy of the shell is rendered (app/prerender.tsx). */
+export function Shell({ startCollapsed }: { startCollapsed?: boolean }) {
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => {
+    if (startCollapsed !== undefined) return startCollapsed
     try {
       const v = localStorage.getItem('mindflow.sidebar.collapsed')
       if (v === '1' || v === '0') return v === '1'
@@ -76,9 +78,8 @@ export function Shell() {
             Browser storage is full or blocked, so recent changes may not survive a refresh. Export your workspace from Settings.
           </div>
         )}
-        {hydration === 'loading' && <div role="status" className="border-b border-line bg-hover px-4 py-2 text-sm text-muted">Loading your workspace…</div>}
         {hydration === 'error' && <div role="alert" className="border-b border-line bg-danger-soft px-4 py-2 text-sm text-ink">Couldn't load your saved workspace. Nothing was changed; retrying automatically. Changes made now will be saved once loading succeeds.</div>}
-        <Suspense fallback={<DelayedFallback />}><Outlet /></Suspense>
+        <Suspense fallback={<PageSkeleton />}><Outlet /></Suspense>
         <LiveStatus />
       </main>
     </div>

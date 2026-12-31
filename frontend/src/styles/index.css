@@ -118,6 +118,12 @@ html[data-theme='dark'] {
 }
 /* Set by index.html's boot script for a signed-in tab: hides the prerendered landing page until the app renders. */
 html.mf-app #root > .lp-root { display: none; }
+/* The static copy of the app shell that the boot script shows until React has rendered the real one (scripts/prerender.mjs). */
+#mf-shell { position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: var(--bg); }
+#mf-shell .sidebar section { visibility: hidden; }
+#mf-shell .sidebar [data-user] { color: transparent; } /* personal content only comes from React */
+.skeleton { animation: skeleton-in 0.3s ease-out 0.25s both; }
+@keyframes skeleton-in { from { opacity: 0; } to { opacity: 1; } }
 
 body {
   margin: 0;

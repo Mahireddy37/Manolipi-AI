@@ -5,10 +5,11 @@
 // mirror deletes only records deleted in this browser (tombstones), never rows it simply has not seen yet.
 import { useSyncExternalStore } from 'react'
 import { blocksOf } from '../data/editorDoc'
-import { clearTombstones, getSession, getState, getTombstones, replaceState, subscribe, subscribeSession } from '../data/store'
+import { clearTombstones, getPending, getSession, getState, getTombstones, hasSyncedCopy, ownsWorkspace, replaceState, settlePending, subscribe, subscribeSession } from '../data/store'
 import type { WorkspaceState } from '../data/types'
 import { hasStoredAuth } from './authStorage'
 import { setIdScope, toDbId } from './dbIds'
+import { serverNotifications } from './inbox'
 import { supabase } from './supabase'
 import { applyRemote, type Kind, type RemoteChanges } from './workspaceMerge'
 import { fetchRemote, hydrateWorkspace, isMissingColumn } from './workspacePull'
@@ -37,6 +38,14 @@ export const getHydration = () => hydration
 export const subscribeHydration = (l: () => void) => { hydrationListeners.add(l); return () => { hydrationListeners.delete(l) } }
 export const useHydration = () => useSyncExternalStore((l) => { hydrationListeners.add(l); return () => hydrationListeners.delete(l) }, () => hydration, () => hydration)
 let hydratedFor: string | null = null
+/**
+ * True while a signed-in account has nothing to show yet: its workspace was never loaded in this browser and the first load is
+ * still running. Sections show skeletons then; with a cached copy they show that copy, and the load stays in the background.
+ */
+export function useFirstLoad(): boolean {
+  const h = useHydration()
+  return serverNotifications() && h !== 'ready' && h !== 'error' && !hasSyncedCopy()
+}
 
 let workspaceId: string | null = null
 let userId: string | null = null
@@ -44,6 +53,8 @@ const hashes = new Map<string, string>()
 // The record object each row was last written from (or read back as). A record whose object differs has a local edit that has
 // not reached the database yet (the store is immutable, so every edit makes a new object).
 const committed = new Map<string, object>()
+// Tag name -> database id, as last read. Kept between runs so an ordinary save does not read every tag again.
+let tagIds = new Map<string, string>()
 // Records that came from the database (pull, realtime, resync): the mirror records them as in sync instead of uploading them.
 let fromRemote = new WeakSet<object>()
 const TABLE_OF: Record<Exclude<Kind, 'notifications'>, string> = { folders: 'folders', notes: 'notes', tasks: 'tasks', events: 'events', reminders: 'reminders' }
@@ -66,11 +77,15 @@ const validTz = (tz: string) => { try { new Intl.DateTimeFormat('en', { timeZone
 const str = (v: string, max: number) => v.slice(0, max)
 
 async function resolveWorkspace(): Promise<string> {
-  const { data: u } = await supabase!.auth.getUser()
-  if (!u.user) throw new Error('Not signed in')
-  if (userId !== u.user.id) { userId = u.user.id; workspaceId = null; hashes.clear(); committed.clear(); fromRemote = new WeakSet(); hydratedFor = null }
+  // The stored session (renewed first if it ran out) says who this is; authSync.ts has the server confirm it once per visit, and
+  // every read and write below is authorised by RLS. Asking the auth server again before each save would add nothing.
+  const { data: auth } = await supabase!.auth.getSession()
+  const user = auth.session?.user
+  if (!user) throw new Error('Not signed in')
+  if (!ownsWorkspace(user.id)) throw new Error('The account changed') // never sync one account's copy as another
+  if (userId !== user.id) { userId = user.id; workspaceId = null; hashes.clear(); committed.clear(); tagIds = new Map(); fromRemote = new WeakSet(); hydratedFor = null }
   if (workspaceId) return workspaceId
-  const { data, error } = await supabase!.from('workspace_members').select('workspace_id').eq('user_id', u.user.id).limit(1)
+  const { data, error } = await supabase!.from('workspace_members').select('workspace_id').eq('user_id', user.id).limit(1)
   if (error || !data?.length) throw new Error(error?.message ?? 'No workspace found for this account')
   workspaceId = data[0].workspace_id as string
   setIdScope(workspaceId)
@@ -90,7 +105,13 @@ async function sync(): Promise<void> {
   const ws = await resolveWorkspace()
   if (hydratedFor !== userId) {
     setHydration('loading')
-    try { (await hydrateWorkspace(ws, userId!)).forEach((o) => fromRemote.add(o)) } catch (e) { setHydration('error'); throw e }
+    try {
+      const got = await hydrateWorkspace(ws, userId!)
+      got.fromDb.forEach((o) => fromRemote.add(o))
+      tagIds = new Map(got.tags.map((t) => [t.name, t.id]))
+      const { profile, settings } = getState()
+      if (got.settingsInSync) hashes.set('profile', JSON.stringify([profile, settings])) // just read: nothing to write back
+    } catch (e) { setHydration('error'); throw e }
     hydratedFor = userId
     setHydration('ready')
   }
@@ -144,19 +165,15 @@ async function sync(): Promise<void> {
   for (const n of s.notes) n.tags.forEach((t) => tagNames.add(t))
   for (const t of s.tasks) t.tags.forEach((x) => tagNames.add(x))
   const tagRows = await Promise.all([...tagNames].map((raw) => ({ raw, name: raw.trim().toLowerCase().slice(0, 60) })).filter((t) => t.name).map(async (t) => ({ id: await id(`tag:${t.name}`), workspace_id: ws, name: t.name })))
-  const tagByName = new Map(tagRows.map((t) => [t.name, t.id]))
-  const tagSig = JSON.stringify(tagRows.map((t) => t.name).sort())
-  if (hashes.get('tags') !== tagSig && tagRows.length) {
-    must(await db.from('tags').upsert(tagRows, { onConflict: 'workspace_id,name', ignoreDuplicates: true }), 'tags')
-    hashes.set('tags', tagSig)
-  }
-  if (tagRows.length) {
+  const newTags = tagRows.filter((t) => !tagIds.has(t.name))
+  if (newTags.length) {
+    must(await db.from('tags').upsert(newTags, { onConflict: 'workspace_id,name', ignoreDuplicates: true }), 'tags')
     // always use the stored ids: a tag with the same name may already exist under a different id
     const { data, error } = await db.from('tags').select('id,name').eq('workspace_id', ws)
     if (error) throw new Error(`tags: ${error.message}`)
-    for (const t of data ?? []) tagByName.set(t.name as string, t.id as string)
+    tagIds = new Map((data ?? []).map((t) => [t.name as string, t.id as string]))
   }
-  const tagIdsOf = (names: string[]) => [...new Set(names.map((n) => n.trim().toLowerCase().slice(0, 60)).filter(Boolean))].map((n) => tagByName.get(n)).filter(Boolean) as string[]
+  const tagIdsOf = (names: string[]) => [...new Set(names.map((n) => n.trim().toLowerCase().slice(0, 60)).filter(Boolean))].map((n) => tagIds.get(n)).filter(Boolean) as string[]
 
   // notes (+ blocks + tags)
   const notes = await changed('notes', s.notes, async (n) => ({
@@ -228,6 +245,7 @@ async function sync(): Promise<void> {
     for (const t of tombs) for (const tbl of Object.values(TABLE_OF)) { hashes.delete(`${tbl}:${t}`); committed.delete(`${tbl}:${t}`) }
   }
   clearTombstones(tombs) // those deletions have reached the database
+  settlePending(isWaiting)
 }
 
 async function run(): Promise<boolean> {
@@ -240,6 +258,8 @@ async function run(): Promise<boolean> {
       setStatus({ state: 'ok', lastOkAt: Date.now() })
       return true
     } catch (e) {
+      tagIds = new Map() // a tag may have gone from the database: read them again on the retry
+      if (!hydratedFor && !hasSyncedCopy()) setHydration('error') // nothing cached to show: say so instead of loading forever
       setStatus({ state: 'error', error: e instanceof Error ? e.message : 'Sync failed', lastOkAt: status.lastOkAt })
       window.clearTimeout(timer)
       timer = window.setTimeout(() => void run(), 20_000) // retry later
@@ -260,19 +280,23 @@ export function flushSync(): Promise<boolean> {
 /** True when this browser may hold work the database does not have yet (including when that cannot be told). */
 export function hasUnsyncedChanges(): boolean {
   const s = getState()
-  return !hydratedFor || getTombstones().length > 0 || hashes.get('profile') !== JSON.stringify([s.profile, s.settings])
+  if (!hydratedFor) return !hasSyncedCopy() || getTombstones().length > 0 || Object.keys(getPending()).length > 0
+  return getTombstones().length > 0 || hashes.get('profile') !== JSON.stringify([s.profile, s.settings])
     || (Object.keys(TABLE_OF) as Exclude<Kind, 'notifications'>[]).some((kind) => s[kind].some((x) => isPending(kind, x)))
 }
 
 /** Call once. Mirrors every local change (debounced) while a real Supabase session exists. */
 export function startWorkspaceSync(): () => void {
   if (!supabase) return () => {}
-  const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(() => void run(), 1500) }
+  const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(runIfNeeded, 1500) }
+  // Once loaded, the workspace only needs a run when something here is waiting to be uploaded; changes made elsewhere arrive
+  // through realtime. (Supabase repeats its SIGNED_IN event whenever the tab gets focus.)
+  const runIfNeeded = () => { if (!hydratedFor || hasUnsyncedChanges()) void run() }
   const unsub = subscribe(schedule)
-  const reset = () => { workspaceId = null; userId = null; hydratedFor = null; hashes.clear(); committed.clear(); fromRemote = new WeakSet(); setHydration('idle'); setStatus({ state: 'off' }) }
+  const reset = () => { workspaceId = null; userId = null; hydratedFor = null; hashes.clear(); committed.clear(); tagIds = new Map(); fromRemote = new WeakSet(); setHydration('idle'); setStatus({ state: 'off' }) }
   const unsubSession = subscribeSession(() => { if (!getSession()) reset() }) // also a sign-out in another tab
   const { data } = supabase.auth.onAuthStateChange((_e, session) => {
-    if (session) { schedule(); window.setTimeout(() => void run(), 250) }
+    if (session) window.setTimeout(runIfNeeded, 0) // not inside the callback: the auth client is still busy
     else if (!hasStoredAuth()) reset() // still stored: it just could not be renewed yet (offline)
   })
   schedule()
@@ -284,6 +308,12 @@ export function startWorkspaceSync(): () => void {
 function isPending(kind: Kind, item: { id: string }): boolean {
   if (kind === 'notifications') return false
   return committed.get(`${TABLE_OF[kind]}:${item.id}`) !== item
+}
+/** The same question for an entry of the stored list of edits (store.ts getPending). */
+function isWaiting(id: string): boolean {
+  const s = getState()
+  if (/^(settings|profile)\./.test(id)) return hashes.get('profile') !== JSON.stringify([s.profile, s.settings])
+  return (Object.keys(TABLE_OF) as Exclude<Kind, 'notifications'>[]).some((kind) => s[kind].some((x) => x.id === id && isPending(kind, x)))
 }
 const wasSynced = (kind: Exclude<Kind, 'notifications'>, item: { id: string }) => committed.has(`${TABLE_OF[kind]}:${item.id}`)
 

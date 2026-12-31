@@ -120,10 +120,10 @@ export function Sidebar({ onNavigate, collapsed = false, onToggle }: { onNavigat
           {!collapsed && 'Settings'}
         </NavLink>
         <div className={`flex items-center ${collapsed ? 'flex-col gap-2 pt-2' : 'gap-2 border-t border-line px-1.5 pt-2.5'}`}>
-          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-md bg-blush-strong text-xs font-semibold text-blush-ink">
+          <span data-user aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-md bg-blush-strong text-xs font-semibold text-blush-ink">
             {(ws.profile.name || session?.name || 'U').charAt(0).toUpperCase()}
           </span>
-          {!collapsed && <span className="min-w-0 flex-1 truncate text-sm">{ws.profile.name || session?.name}</span>}
+          {!collapsed && <span data-user className="min-w-0 flex-1 truncate text-sm">{ws.profile.name || session?.name}</span>}
           <button
             type="button"
             aria-label="Sign out"

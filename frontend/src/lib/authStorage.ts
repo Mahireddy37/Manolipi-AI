@@ -36,7 +36,11 @@ const storedToken = (): string | null => {
 }
 /** True while shared storage holds a Supabase session. Supabase removes it when the session is revoked or rejected. */
 export const hasStoredAuth = () => storedToken() !== null
-/** True when the stored access token has run out, so the session must be renewed before it can be trusted. */
+/** Whose session is stored, so a cached workspace is only ever shown to the account it belongs to. */
+function storedUserId(): string | null {
+  try { return (JSON.parse(storedToken() ?? 'null') as { user?: { id?: string } } | null)?.user?.id ?? null } catch { return null }
+}
+/** True when the stored access token has run out: Supabase renews (or rejects) it in the background while the app is open. */
 export function storedAuthExpired(): boolean {
   const raw = storedToken()
   if (!raw) return false
@@ -60,6 +64,10 @@ function init(): void {
       localStorage.removeItem(SESSION_RECORD_KEY)
       localStorage.removeItem(ACTIVE_WORKSPACE_KEY)
     }
+    // The cached workspace is shown before Supabase has answered, so it must belong to the account whose tokens are stored.
+    const owner = storedUserId()
+    const active = localStorage.getItem(ACTIVE_WORKSPACE_KEY)
+    if (owner && active && active !== owner) localStorage.setItem(ACTIVE_WORKSPACE_KEY, owner)
   } catch { /* storage unavailable: nothing to do */ }
 }
 init()

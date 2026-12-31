@@ -10,6 +10,8 @@ frontend/test-results/
 frontend/playwright-report/
 frontend/dist-e2e/
 frontend/dist-e2e-live/
+frontend/dist-measure/
+frontend/dist-measure-prerender/
 frontend/dist-prerender/
 frontend/dist-e2e-prerender/
 frontend/dist-e2e-live-prerender/

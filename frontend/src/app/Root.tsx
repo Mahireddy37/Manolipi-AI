@@ -13,7 +13,8 @@ const LazyApp = lazy(() => loadApp().then((m) => ({ default: m.App })))
 // Opening an app URL directly (e.g. /login, /tasks/today) loads the app chunk before the first render (app.html preloads it in
 // parallel with the entry), so the page renders in one pass instead of suspending first. Set once, before rendering starts.
 let ReadyApp: ComponentType | null = null
-export const prepareApp = () => loadApp().then((m) => { ReadyApp = m.App })
+// A signed-in visit also waits for the page it opens, so shell and content appear together.
+export const prepareApp = (pathname: string, signedIn: boolean) => loadApp().then(async (m) => { if (signedIn) await m.preparePage(pathname); ReadyApp = m.App })
 
 // The legal pages are a small chunk of their own. A prerendered legal page waits for it before hydrating (main.tsx), so
 // it never shows a fallback; an in-app link to it suspends briefly (DelayedFallback shows nothing for the first 400 ms).

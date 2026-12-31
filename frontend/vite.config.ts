@@ -35,7 +35,14 @@ export default defineConfig(({ mode }) => {
     server: { port: 5173, host: 'localhost' },
     preview: { port: 4173, host: 'localhost' },
     // The manifest tells scripts/prerender.mjs which chunks app.html should preload; it removes the file afterwards.
-    build: { manifest: true },
+    build: {
+      manifest: true,
+      // Libraries change far less often than the app: in chunks of their own they stay in the browser cache across deploys.
+      rolldownOptions: { output: { codeSplitting: { groups: [
+        { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ },
+        { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom)[\\/]/ },
+      ] } } },
+    },
     test: { environment: 'node', include: ['src/**/*.test.ts'] },
   }
 })

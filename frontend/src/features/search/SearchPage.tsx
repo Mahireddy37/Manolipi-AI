@@ -37,7 +37,7 @@ export function SearchPage() {
       </div>
 
       {!q.trim() ? (
-        <div className="rounded-xl border border-line"><EmptyState icon={<Search size={24} />} message="Type to search your workspace. Press Ctrl+K from anywhere to come back here." /></div>
+        <div className="rounded-xl border border-line"><EmptyState always icon={<Search size={24} />} message="Type to search your workspace. Press Ctrl+K from anywhere to come back here." /></div>
       ) : (
         <div className="space-y-8" aria-live="polite">
           <section aria-label="Note results">

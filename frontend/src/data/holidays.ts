@@ -74,31 +74,38 @@ const toHoliday = (r: Row): Holiday => ({ id: r.id, date: r.holiday_date, name: 
 const mem = new Map<number, Holiday[]>() // year -> every row for the year (nationwide + states)
 const pending = new Map<number, Promise<void>>()
 const readDisk = (): Record<string, { at: number; rows: Holiday[] }> => { try { return JSON.parse(localStorage.getItem(CACHE_KEY) ?? '{}') } catch { return {} } }
+// Years cached earlier are there for the first render; those past their time are shown too, and refreshed in the background.
+const stale = new Set<number>()
+const tried = new Set<number>()
+if (typeof window !== 'undefined') for (const [y, d] of Object.entries(readDisk())) if (Array.isArray(d?.rows)) { mem.set(Number(y), d.rows); if (Date.now() - d.at >= TTL_MS) stale.add(Number(y)) }
+const needed = (y: number) => !mem.has(y) || stale.has(y)
 let version = 0
 const versionListeners = new Set<() => void>()
 const useVersion = () => useSyncExternalStore((l) => { versionListeners.add(l); return () => versionListeners.delete(l) }, () => version, () => version)
 
 async function loadYear(year: number): Promise<void> {
-  if (mem.has(year)) return
-  const disk = readDisk()[year]
-  if (disk && Date.now() - disk.at < TTL_MS) { mem.set(year, disk.rows); return }
+  if (!needed(year)) return
   if (!supabase) { mem.set(year, []); return }
   const { data, error } = await supabase.from('calendar_holidays').select('id,holiday_date,name,category,state,description,translations,source_name,source_url,verification_status')
     .gte('holiday_date', `${year}-01-01`).lte('holiday_date', `${year}-12-31`).order('holiday_date').limit(2000)
-  if (error) { if (disk) mem.set(year, disk.rows); return } // offline / not migrated yet: keep stale rows, else retry later
+  tried.add(year)
+  if (error) return // offline / not migrated yet: keep what is cached, retry on the next visit
+  stale.delete(year)
   const rows = (data as Row[]).map(toHoliday)
   mem.set(year, rows)
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ...readDisk(), [year]: { at: Date.now(), rows } })) } catch { /* quota */ }
 }
 
 /** Holidays for the given years in the chosen region, with the visibility toggles applied and duplicates removed. */
-export function useHolidays(years: number[], opts: { ignoreVisibility?: boolean } = {}): { holidays: Holiday[]; prefs: HolidayPrefs } {
+export function useHolidays(years: number[], opts: { ignoreVisibility?: boolean } = {}): { holidays: Holiday[]; prefs: HolidayPrefs; loading: boolean } {
   const p = useHolidayPrefs()
   const v = useVersion()
   const key = years.join(',')
   useEffect(() => {
     let alive = true
-    void Promise.all(years.filter((y) => !mem.has(y)).map((y) => (pending.get(y) ?? pending.set(y, loadYear(y).finally(() => pending.delete(y))).get(y)!))).then(() => { if (alive) { version++; versionListeners.forEach((l) => l()) } })
+    const missing = [...new Set(years)].filter(needed)
+    if (!missing.length) return
+    void Promise.all(missing.map((y) => (pending.get(y) ?? pending.set(y, loadYear(y).finally(() => pending.delete(y))).get(y)!))).then(() => { if (alive) { version++; versionListeners.forEach((l) => l()) } })
     return () => { alive = false }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   const holidays = useMemo(() => {
@@ -114,5 +121,5 @@ export function useHolidays(years: number[], opts: { ignoreVisibility?: boolean 
     return [...out.values()].sort((a, b) => a.date.localeCompare(b.date))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, v, p.region, p.showPublic, p.showFestivals, opts.ignoreVisibility])
-  return { holidays, prefs: p }
+  return { holidays, prefs: p, loading: years.some((y) => !mem.has(y) && !tried.has(y)) }
 }

@@ -17,9 +17,11 @@ export class FakeSupabase {
   users = new Map<string, { id: string; email: string; password: string; name: string; confirmed: boolean }>()
   tables = new Map<string, Row[]>()
   log: Logged[] = []
+  authLog: string[] = []
   failTables = new Set<string>() // GET/POST/DELETE on these tables answer HTTP 500
   failAuthUser = false // GET /auth/v1/user answers 401 (expired session)
   offline = false
+  delay = { auth: 0, rest: 0 } // ms before answering, as on a slow network
   realtimeRefuses = false // channel joins are refused (as when the server-side Realtime setup is missing)
   private sockets = new Set<{ ws: WebSocketRoute; topics: Set<string> }>()
   private n = 0
@@ -98,7 +100,10 @@ export class FakeSupabase {
     const url = new URL(req.url())
     const method = req.method()
     if (method === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS })
+    const wait = url.pathname.startsWith('/auth/') ? this.delay.auth : this.delay.rest
+    if (wait) await new Promise((done) => setTimeout(done, wait))
     if (this.offline) return r.abort('internetdisconnected')
+    if (url.pathname.startsWith('/auth/')) this.authLog.push(`${method} ${url.pathname}`)
 
     if (url.pathname.startsWith('/auth/v1/')) return this.auth(r, url, method)
 

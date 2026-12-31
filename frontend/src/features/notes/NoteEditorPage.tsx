@@ -3,6 +3,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, ChevronRight, Check, Loader2, MoreHorizontal, Star, X } from 'lucide-react'
 import { Page } from '../../components/layout/Page'
 import { Badge, Banner, EmptyState } from '../../components/ui/Display'
+import { PageSkeleton } from '../../components/ui/Skeleton'
+import { serverNotifications } from '../../lib/inbox'
+import { useHydration } from '../../lib/workspaceSync'
 import { Button, IconButton } from '../../components/ui/Button'
 import { Menu } from '../../components/ui/Menu'
 import { useWorkspace } from '../../data/hooks'
@@ -30,6 +33,9 @@ export function NoteEditorPage() {
   useEffect(() => { setTitle(note?.title ?? ''); setSave({ state: 'saved' }) }, [note?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.title = note ? `${note.title || 'Untitled'} · Manolipi` : 'Manolipi'; return () => { document.title = 'Manolipi' } }, [note])
 
+  // A note made on another device is not in the cached copy yet: wait for the background load before calling it missing.
+  const hydration = useHydration()
+  if (!note && serverNotifications() && hydration !== 'ready' && hydration !== 'error') return <PageSkeleton />
   if (!note) {
     return (
       <Page><EmptyState icon={<FileText size={24} />} message="This note doesn't exist or was permanently deleted." action={<Button variant="primary" onClick={() => navigate('/notes')}>Back to notes</Button>} /></Page>

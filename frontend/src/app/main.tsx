@@ -29,7 +29,8 @@ if (container.hasChildNodes() && showsLanding(pathname, hash + search, getSessio
   })
 } else {
   // An app page: render once the app chunk is in (if it fails to load, the lazy fallback retries and reports it).
-  void prepareApp().catch(() => undefined).then(() => {
+  const session = getSessionSnapshot()
+  void prepareApp(pathname, !!session && !session.demo).catch(() => { document.getElementById('mf-shell')?.remove() }).then(() => {
     container.replaceChildren()
     document.documentElement.classList.remove('mf-app') // set by the boot script to hide the prerendered landing page
     createRoot(container).render(tree)

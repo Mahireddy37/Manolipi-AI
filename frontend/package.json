@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
+    "measure:startup": "node e2e/measure-startup.mjs",
     "e2e:staging": "node e2e/live-staging.mjs",
     "e2e:live": "playwright test e2e/live.spec.ts",
     "test:all": "tsc --noEmit && vitest run && playwright test"

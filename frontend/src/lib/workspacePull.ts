@@ -1,7 +1,7 @@
 // Loads the signed-in user's workspace from Supabase (RLS limits every query to their own rows) and merges it into the
 // browser store. This runs before the one-way mirror is allowed to write, so an empty browser can never wipe database rows.
 // The same row mappers serve realtime updates (fetchRecords), which read only the records an event named.
-import { addTombstones, getState, getTombstones, replaceState, workspaceKey } from '../data/store'
+import { addTombstones, getPending, getState, getTombstones, hasSyncedCopy, markSynced, replaceState, workspaceKey } from '../data/store'
 import type { AppNotification, CalendarEvent, Folder, Note, Reminder, Settings, Task, WorkspaceState } from '../data/types'
 import { toDbId } from './dbIds'
 import { supabase } from './supabase'
@@ -111,6 +111,7 @@ export async function fetchRemote(workspaceId: string, userId: string): Promise<
     profile: { name: profile.data?.display_name ?? undefined, timezone: profile.data?.timezone ?? undefined },
     settings,
     notifications,
+    tags: tags as { id: string; name: string }[],
   }
 }
 
@@ -149,9 +150,10 @@ const idsOf = (st: WorkspaceState) => [...st.folders, ...st.notes, ...st.tasks, 
 
 /**
  * Pulls the user's rows, merges them with the browser copy, drops untouched demo fixtures, and stores the result.
- * Returns the records that came from the database unchanged (the mirror must not upload those back).
+ * Returns the records that came from the database unchanged (the mirror must not upload those back), whether settings and
+ * profile are also as the database holds them, and the workspace's tags.
  */
-export async function hydrateWorkspace(workspaceId: string, userId: string): Promise<Set<object>> {
+export async function hydrateWorkspace(workspaceId: string, userId: string): Promise<{ fromDb: Set<object>; settingsInSync: boolean; tags: { id: string; name: string }[] }> {
   const owner = workspaceKey()
   // Rows the user deletes while the pull is in flight must not come back from the (older) remote copy.
   const before = new Set(await Promise.all(idsOf(getState()).map(toDbId)))
@@ -167,11 +169,18 @@ export async function hydrateWorkspace(workspaceId: string, userId: string): Pro
   const keep = <T extends { id: string }>(xs: T[]) => xs.filter((x) => !deletedMeanwhile.has(x.id))
   const pruned: Remote = { ...remote, folders: keep(remote.folders), notes: keep(remote.notes), tasks: keep(remote.tasks), events: keep(remote.events), reminders: keep(remote.reminders) }
   const fromDb = new Set<object>()
-  const mergedAll = mergeWorkspace(local, pruned, (id) => ids.get(id) ?? id, fromDb)
+  const mergedAll = mergeWorkspace(local, pruned, (id) => ids.get(id) ?? id, fromDb, {
+    pending: getPending(),
+    // Everyone can read their own settings row; without it the reads were not made as this user, so "missing" proves nothing.
+    dropMissing: hasSyncedCopy() && remote.settings !== null,
+  })
   const merged = removeUntouchedSeed(mergedAll)
   // Seed fixtures removed here must also go from the database: the mirror deletes only what is tombstoned.
   const gone = idsOf(mergedAll).filter((id) => !new Set(idsOf(merged)).has(id))
   if (gone.length) addTombstones(gone)
   replaceState(merged)
-  return fromDb
+  markSynced()
+  const p = getPending()
+  const settingsInSync = !!remote.settings && !!remote.profile.name && !!remote.profile.timezone && !Object.keys(p).some((k) => /^(settings|profile)\./.test(k))
+  return { fromDb, settingsInSync, tags: remote.tags ?? [] }
 }

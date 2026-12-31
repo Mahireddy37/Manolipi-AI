@@ -13,14 +13,27 @@ export const LEGACY_SEED = {
 export interface Remote {
   folders: Folder[]; notes: Note[]; tasks: Task[]; events: CalendarEvent[]; reminders: Reminder[]
   profile: Partial<Profile>; settings: Settings | null
+  tags?: { id: string; name: string }[]
   /** The server inbox (null: could not be read, keep the local list). */
   notifications?: AppNotification[] | null
 }
 
 type Ent = { id: string }
 
-/** `fromDb` (optional) collects every record taken unchanged from the database, so the mirror knows not to upload it back. */
-export function mergeWorkspace(local: AppState, remote: Remote, dbOf: (localId: string) => string, fromDb?: Set<object>): AppState {
+/** What the browser knows about its own copy (store.ts). Without it, every local-only record is kept and database rows win. */
+export interface CacheInfo {
+  /** Edits that have not reached the database: record id (or `settings.<field>`, `profile.<field>`) -> time of the edit. */
+  pending: Record<string, number>
+  /** True when the copy was loaded from the database before: a record missing there, with no pending edit, was deleted elsewhere. */
+  dropMissing: boolean
+}
+
+/**
+ * `fromDb` (optional) collects every record taken unchanged from the database, so the mirror knows not to upload it back.
+ * The cached workspace can be edited while the database copy is still being read, so an edit listed in `cache.pending` wins.
+ */
+export function mergeWorkspace(local: AppState, remote: Remote, dbOf: (localId: string) => string, fromDb?: Set<object>, cache: CacheInfo = { pending: {}, dropMissing: false }): AppState {
+  const { pending, dropMissing } = cache
   const finalId = new Map<string, string>() // db id -> id used in the browser
   // a seed row that exists only in the database still maps back to its seed id, so it can be recognised below
   for (const id of [...Object.keys(LEGACY_SEED.folders), ...Object.keys(LEGACY_SEED.notes), ...Object.keys(LEGACY_SEED.tasks)]) finalId.set(dbOf(id), id)
@@ -28,7 +41,7 @@ export function mergeWorkspace(local: AppState, remote: Remote, dbOf: (localId: 
   const fid = (db: string | null) => (db ? (finalId.get(db) ?? db) : null)
   const mine = (db: string) => finalId.get(db) ?? db
 
-  const merge = <T extends Ent>(loc: T[], rem: T[], remap: (r: T) => T, pick: (l: T, r: T) => T = (_l, r) => r): T[] => {
+  const merge = <T extends Ent>(loc: T[], rem: T[], remap: (r: T) => T, pick: (l: T, r: T) => T = (l, r) => (l.id in pending ? l : r)): T[] => {
     const remBy = new Map(rem.map((r) => [r.id, r]))
     const seen = new Set<string>()
     const out: T[] = []
@@ -36,10 +49,11 @@ export function mergeWorkspace(local: AppState, remote: Remote, dbOf: (localId: 
       const key = dbOf(l.id)
       seen.add(key)
       const r = remBy.get(key)
-      if (!r) { out.push(l); continue }
+      if (!r) { if (!dropMissing || l.id in pending) out.push(l); continue }
       const chosen = pick(l, remap(r))
-      if (chosen !== l) fromDb?.add(chosen)
-      out.push(chosen)
+      const kept = chosen === l || same(chosen, l) ? l : chosen // an identical record stays the same object: nothing re-renders
+      if (chosen !== l) fromDb?.add(kept)
+      out.push(kept)
     }
     for (const r of rem) if (!seen.has(r.id)) { const m = remap(r); fromDb?.add(m); out.push(m) }
     return out
@@ -48,16 +62,19 @@ export function mergeWorkspace(local: AppState, remote: Remote, dbOf: (localId: 
   const folders = merge(local.folders, remote.folders, (r) => ({ ...r, id: mine(r.id), parentId: fid(r.parentId) }))
   // The mirror does not upload the browser's revision counter, so a row it wrote reads back as revision 1. Keep the higher
   // count: an edited note must never look untouched (removeUntouchedSeed would otherwise delete an edited demo note).
-  const notes = merge(local.notes, remote.notes, (r) => ({ ...r, id: mine(r.id), folderId: fid(r.folderId) }), (l, r) => (l.updatedAt > r.updatedAt ? l : { ...r, revision: Math.max(l.revision, r.revision) }))
+  const notes = merge(local.notes, remote.notes, (r) => ({ ...r, id: mine(r.id), folderId: fid(r.folderId) }), (l, r) => (l.updatedAt > r.updatedAt || (pending[l.id] ?? 0) > Date.parse(r.updatedAt) ? l
+    // text changed elsewhere: a higher revision tells an editor that already shows the cached text (as in applyRemote)
+    : { ...r, revision: Math.max(sameDoc(l.contentJson, r.contentJson) ? l.revision : l.revision + 1, r.revision) }))
   const tasks = merge(local.tasks, remote.tasks, (r) => ({ ...r, id: mine(r.id), noteId: fid(r.noteId), subtasks: r.subtasks.map((s) => ({ ...s, id: mine(s.id) })) }))
   const events = merge(local.events, remote.events, (r) => ({ ...r, id: mine(r.id) }))
   const reminders = merge(local.reminders, remote.reminders, (r) => ({ ...r, id: mine(r.id), taskId: fid(r.taskId), noteId: fid(r.noteId), eventId: fid(r.eventId) }))
 
+  const edited = <T extends object>(kind: string, o: T): Partial<T> => Object.fromEntries(Object.entries(o).filter(([f]) => `${kind}.${f}` in pending)) as Partial<T>
   return {
     ...local, folders, notes, tasks, events, reminders,
     notifications: remote.notifications ?? local.notifications,
-    profile: { ...local.profile, name: remote.profile.name || local.profile.name, timezone: remote.profile.timezone || local.profile.timezone },
-    settings: remote.settings ?? local.settings,
+    profile: { ...local.profile, name: remote.profile.name || local.profile.name, timezone: remote.profile.timezone || local.profile.timezone, ...edited('profile', local.profile) },
+    settings: remote.settings ? { ...remote.settings, ...edited('settings', local.settings) } : local.settings,
   }
 }
 
@@ -96,6 +113,9 @@ export interface RemoteChanges {
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** Postgres (jsonb) reorders object keys, so documents are compared with their keys sorted. */
+const sorted = (_k: string, v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)
+const sameDoc = (a: unknown, b: unknown) => same(a, b) || JSON.stringify(a, sorted) === JSON.stringify(b, sorted)
 const withoutRevision = (n: Note) => ({ ...n, revision: 0 })
 
 /**

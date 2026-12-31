@@ -4,6 +4,8 @@ import { AlertCircle, Bell, CalendarDays, CheckSquare, FileText, Flag, Plus, Spa
 import { Page } from '../../components/layout/Page'
 import { Button } from '../../components/ui/Button'
 import { EmptyState, Panel } from '../../components/ui/Display'
+import { Skeleton } from '../../components/ui/Skeleton'
+import { useFirstLoad } from '../../lib/workspaceSync'
 import { useToast } from '../../components/ui/Toast'
 import { useNow, useWorkspace } from '../../data/hooks'
 import { createNote, createTask, reminderLink } from '../../data/repository'
@@ -37,6 +39,7 @@ export function DashboardPage() {
   const [capture, setCapture] = useState('')
   const [eventOpen, setEventOpen] = useState(false)
   const { toggle, dialog } = useTaskStatusChange()
+  const firstLoad = useFirstLoad()
   const tz = ws.profile.timezone
   const today = todayIn(tz, now)
   const openId = params.get('task')
@@ -55,7 +58,7 @@ export function DashboardPage() {
   const stats = completionStats(cohort)
 
   const todayStr = todayIn(tz, now)
-  const { holidays: allHolidays, prefs: holidayPrefs } = useHolidays([Number(todayStr.slice(0, 4)), Number(addDays(todayStr, 60).slice(0, 4))])
+  const { holidays: allHolidays, prefs: holidayPrefs, loading: holidaysLoading } = useHolidays([Number(todayStr.slice(0, 4)), Number(addDays(todayStr, 60).slice(0, 4))])
   const holidayLang = holidayPrefs.lang
   const upcomingHolidays = useMemo(() => allHolidays.filter((h) => h.date >= todayStr && h.date <= addDays(todayStr, 60)).slice(0, 6), [allHolidays, todayStr])
   const hour = Number(wallClock(now, tz).time.slice(0, 2))
@@ -104,7 +107,7 @@ export function DashboardPage() {
         icon={<CalendarDays size={16} aria-hidden="true" />}
         actions={upcomingEvents.length > 0 ? <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => setEventOpen(true)}>New event</Button> : undefined}
       >
-        {upcomingEvents.length === 0 ? (
+        {upcomingEvents.length === 0 && firstLoad ? <Skeleton className="min-h-72 p-5" /> : upcomingEvents.length === 0 ? (
           <div className="flex min-h-72 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
             <CalendarDays size={56} strokeWidth={1.1} className="text-faint" aria-hidden="true" />
             <p className="text-sm text-muted">No upcoming events in the next 7 days</p>
@@ -128,7 +131,7 @@ export function DashboardPage() {
       </Panel>
 
       <Panel className="mb-8" title="Upcoming holidays & festivals" icon={<Flag size={16} aria-hidden="true" />}>
-        {upcomingHolidays.length === 0 ? (
+        {upcomingHolidays.length === 0 && holidaysLoading ? <Skeleton rows={2} /> : upcomingHolidays.length === 0 ? (
           <p className="px-5 py-6 text-sm text-muted">No holidays or festivals in the next 60 days for the selected region.</p>
         ) : (
           <ul className="divide-y divide-line">

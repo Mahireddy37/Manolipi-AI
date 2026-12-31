@@ -26,22 +26,57 @@ collect('src/app/App.tsx', appFiles)
 if (!appFiles.size) throw new Error('src/app/App.tsx is missing from the Vite manifest')
 const appPreloads = [...appFiles].filter((f) => !entryFiles.has(f)).map((f) => `/${f}`)
 const preloadTags = appPreloads.map((href) => `  <link rel="modulepreload" crossorigin href="${href}">\n`).join('')
-writeFileSync(resolve(dist, 'app.html'), shell.replace('  </head>', `${preloadTags}  </head>`))
 
 // 2. The public pages: the landing page at "/" and the legal pages (each its own .html, see vercel.json).
-const { render, PAGES } = await import(pathToFileURL(resolve(ssrDir, 'prerender.js')).href)
+const { render, renderShell, PAGES } = await import(pathToFileURL(resolve(ssrDir, 'prerender.js')).href)
 
 // 3. A tiny blocking boot script, inlined (no extra request) and allowed by the page's CSP through its hash. Before first
 //    paint it applies the visitor's landing theme (no light flash for dark-mode visitors). On the landing page only, for a
 //    signed-in visitor or a Supabase email link, it hides the prerendered landing page so the app can render instead (no flash
-//    of the wrong page) and starts fetching the application chunk right away. Legal pages show the same for everyone.
+//    of the wrong page). Legal pages show the same for everyone.
+//    For a signed-in visitor, on "/" and in app.html, it also applies their own theme and starts fetching the application chunk,
+//    the chunk of the page being opened and a connection to Supabase, all in parallel with the entry.
 //    It mirrors src/lib/authStorage.ts (a session record counts only with stored tokens), src/data/store.ts and src/app/Root.tsx.
 const theme = `var t=localStorage.getItem('mindflow.landing.theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.dataset.theme=t`
-const landingBoot = `(function(){try{var d=document.documentElement,s=null;` +
-  `if(Object.keys(localStorage).some(function(k){return/^sb-.*-auth-token$/.test(k)})){var r=localStorage.getItem('mindflow.session.v1');s=r&&JSON.parse(r)}` +
+// Chunks of each workspace page that neither the entry nor the app chunk brings along (first match wins, as in src/app/pages.tsx).
+const PAGE_CHUNKS = [
+  ['^/$', 'dashboard/DashboardPage'], ['^/notes/.', 'notes/NoteEditorPage'], ['^/notes', 'notes/NotesPage'], ['^/search', 'search/SearchPage'], ['^/tasks', 'tasks/TasksPage'],
+  ['^/calendar', 'calendar/CalendarPage'], ['^/reminders', 'reminders/RemindersPage'], ['^/notifications', 'notifications/NotificationsPage'], ['^/assistant', 'assistant/AssistantPage'], ['^/settings', 'settings/SettingsPage'],
+].map(([path, file]) => {
+  const files = new Set()
+  // A page whose module other chunks import too is listed in the manifest under its chunk name instead of its source path.
+  const source = `src/features/${file}.tsx`
+  collect(manifest[source] ? source : Object.keys(manifest).find((k) => k.startsWith(`_${file.split('/')[1]}-`)), files)
+  if (!files.size) throw new Error(`src/features/${file}.tsx is missing from the Vite manifest`)
+  return [path, [...files].filter((f) => !entryFiles.has(f) && !appFiles.has(f)).map((f) => `/${f}`)]
+})
+const supabaseOrigin = shell.match(/connect-src 'self' (https?:\/\/[^\s;"]+)/)?.[1] ?? ''
+const link = `function L(r,u){var l=document.createElement('link');l.rel=r;l.crossOrigin='';l.href=u;document.head.appendChild(l)}`
+const session = `Object.keys(localStorage).some(function(k){return/^sb-.*-auth-token$/.test(k)})&&JSON.parse(localStorage.getItem('mindflow.session.v1')||'null')`
+const signedInBoot = `var P=${JSON.stringify(PAGE_CHUNKS)},p=location.pathname,b=JSON.parse(localStorage.getItem('mindflow.boot.prefs.v1')||'{}');` +
+  `d.dataset.theme=b.theme==='dark'||(b.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';` +
+  `d.dataset.contrast=b.highContrast?'high':'normal';d.dataset.motion=b.reduceMotion?'reduce':'normal';d.style.setProperty('--font-scale',b.largeText?'1.125':'1');` +
+  `${supabaseOrigin ? `L('preconnect',${JSON.stringify(supabaseOrigin)});` : ''}` +
+  `for(var i=0;i<P.length;i++)if(new RegExp(P[i][0]).test(p)){d.classList.add('mf-boot');P[i][1].forEach(function(u){L('modulepreload',u)});break}`
+const landingBoot = `(function(){try{var d=document.documentElement,s=${session};${link}` +
   `if((s&&!s.demo)||/(^|[#&?])(access_token|error_code|code)=/.test(location.hash+location.search)){d.classList.add('mf-app');` +
-  `${JSON.stringify(appPreloads)}.forEach(function(u){var l=document.createElement('link');l.rel='modulepreload';l.crossOrigin='';l.href=u;document.head.appendChild(l)});return}` +
+  `${JSON.stringify(appPreloads)}.forEach(function(u){L('modulepreload',u)});if(s&&!s.demo){${signedInBoot}}return}` +
   `${theme}}catch(e){}})()`
+const appBoot = `(function(){try{var d=document.documentElement,s=${session};${link}if(s&&!s.demo){${signedInBoot}}}catch(e){}})()`
+// 4. The static app shell, for a signed-in visitor's first frame. It waits inside <template> elements (inert: not rendered, not
+//    exposed, no requests) and a second inline script shows the variant that matches the sidebar setting (Shell.tsx has the same
+//    rule), marking the current link. React removes it in the same frame that it renders the real shell (src/app/App.tsx).
+const shellBoot = `(function(){try{if(!document.documentElement.classList.contains('mf-boot'))return;var c=localStorage.getItem('mindflow.sidebar.collapsed'),p=location.pathname,` +
+  `n=document.getElementById(c==='1'||(c!=='0'&&innerWidth<1024)?'mf-shell-slim':'mf-shell-wide').content.cloneNode(true),b=document.createElement('div');b.id='mf-shell';b.inert=true;b.setAttribute('aria-hidden','true');b.appendChild(n);` +
+  `b.querySelectorAll('nav a,a[href="/settings"]').forEach(function(a){var h=a.getAttribute('href');if(h==='/'?p==='/':p===h||p.indexOf(h+'/')===0){a.classList.remove('hover:bg-hover');a.classList.add('bg-selected','font-medium')}});` +
+  `document.body.insertBefore(b,document.body.firstChild)}catch(e){}})()`
+const shellMarkup = `<template id="mf-shell-wide">${renderShell(false)}</template><template id="mf-shell-slim">${renderShell(true)}</template><script>${shellBoot}</script>\n    `
+if (!shellMarkup.includes('aria-label="Main"')) throw new Error('the prerendered app shell has no navigation')
+const allow = (html, ...scripts) => html.replace("script-src 'self'", `script-src 'self' ${scripts.map((x) => `'sha256-${createHash('sha256').update(x).digest('base64')}'`).join(' ')}`)
+writeFileSync(resolve(dist, 'app.html'), allow(shell, appBoot, shellBoot)
+  .replace('</title>', () => `</title>\n    <script>${appBoot}</script>`)
+  .replace('  </head>', () => `${preloadTags}  </head>`)
+  .replace('<div id="root"></div>', () => `${shellMarkup}<div id="root"></div>`))
 const legalBoot = `(function(){try{var d=document.documentElement;${theme}}catch(e){}})()`
 
 // The legal pages' own chunk, preloaded so they hydrate without a second round trip.
@@ -59,13 +94,12 @@ for (const page of PAGES) {
   const hints = []
   markup = markup.replace(/^(?:<link [^>]*\/?>)+/, (m) => { hints.push(...m.match(/<link [^>]*\/?>/g)); return '' })
   const boot = page === '/' ? landingBoot : legalBoot
-  const hash = createHash('sha256').update(boot).digest('base64')
-  let html = shell.replace('<div id="root"></div>', `<div id="root">${markup}</div>`)
-  if (/script-src 'self'/.test(html)) html = html.replace("script-src 'self'", `script-src 'self' 'sha256-${hash}'`)
+  let html = shell.replace('<div id="root"></div>', () => `${page === '/' ? shellMarkup : ''}<div id="root">${markup}</div>`)
+  html = page === '/' ? allow(html, boot, shellBoot) : allow(html, boot)
   const extra = page === '/' ? [] : legalPreloads
   // Legal pages get their own title in the static HTML (the components set the same one after hydration).
   if (page !== '/') html = html.replace(/<title>[^<]*<\/title>/, `<title>${markup.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1] ?? 'Manolipi'} · Manolipi</title>`)
-  html = html.replace('</title>', `</title>\n    <script>${boot}</script>${[...hints, ...extra].map((h) => `\n    ${h}`).join('')}`)
+  html = html.replace('</title>', () => `</title>\n    <script>${boot}</script>${[...hints, ...extra].map((h) => `\n    ${h}`).join('')}`)
   const out = page === '/' ? 'index.html' : `${page.slice(1)}.html`
   writeFileSync(resolve(dist, out), html)
   sizes.push(`${out} ${(markup.length / 1024).toFixed(1)} kB`)

@@ -51,3 +51,38 @@ describe('removeUntouchedSeed', () => {
     expect(out.tasks.map((t) => t.id)).toEqual(['task-seed-overdue'])
   })
 })
+
+describe('a cached workspace that was used before the database answered', () => {
+  const cache = (pending: Record<string, number> = {}) => ({ pending, dropMissing: true })
+  const local: WorkspaceState = { ...createEmptyState(), tasks: [task(U1, { title: 'cached' })] }
+  it('keeps an edit that has not been uploaded, and marks it for upload', () => {
+    const fromDb = new Set<object>()
+    const out = mergeWorkspace(local, { ...emptyRemote(), tasks: [task(U1, { title: 'from db' })] }, dbOf, fromDb, cache({ [U1]: 1 }))
+    expect(out.tasks[0].title).toBe('cached')
+    expect(fromDb.has(out.tasks[0])).toBe(false)
+  })
+  it('takes the database row when there is no such edit, and keeps identical records as the same object', () => {
+    expect(mergeWorkspace(local, { ...emptyRemote(), tasks: [task(U1, { title: 'from db' })] }, dbOf, undefined, cache()).tasks[0].title).toBe('from db')
+    const fromDb = new Set<object>()
+    const out = mergeWorkspace(local, { ...emptyRemote(), tasks: [task(U1, { title: 'cached' })] }, dbOf, fromDb, cache())
+    expect(out.tasks[0]).toBe(local.tasks[0])
+    expect(fromDb.has(out.tasks[0])).toBe(true)
+  })
+  it('drops a record deleted elsewhere, but never one that was not uploaded or when the copy was never synced', () => {
+    expect(mergeWorkspace(local, emptyRemote(), dbOf, undefined, cache()).tasks).toEqual([])
+    expect(mergeWorkspace(local, emptyRemote(), dbOf, undefined, cache({ [U1]: 1 })).tasks).toHaveLength(1)
+    expect(mergeWorkspace(local, emptyRemote(), dbOf).tasks).toHaveLength(1)
+  })
+  it('keeps only the settings the user changed meanwhile', () => {
+    const base = createEmptyState()
+    const mine: WorkspaceState = { ...base, settings: { ...base.settings, theme: 'dark', aiCloudConsent: false } }
+    const out = mergeWorkspace(mine, { ...emptyRemote(), settings: { ...base.settings, theme: 'light', aiCloudConsent: true } }, dbOf, undefined, cache({ 'settings.theme': 1 }))
+    expect(out.settings).toMatchObject({ theme: 'dark', aiCloudConsent: true })
+  })
+  it('raises a note\'s revision only when its text changed elsewhere (key order does not count)', () => {
+    const cached: WorkspaceState = { ...createEmptyState(), notes: [note(U1, { revision: 3, contentJson: { type: 'doc', content: [] } })] }
+    const read = (contentJson: object) => mergeWorkspace(cached, { ...emptyRemote(), notes: [note(U1, { contentJson: contentJson as never, updatedAt: '2030-01-01T00:00:00Z' })] }, dbOf, undefined, cache()).notes[0].revision
+    expect(read({ content: [], type: 'doc' })).toBe(3)
+    expect(read({ type: 'doc', content: [{ type: 'paragraph' }] })).toBe(4)
+  })
+})

@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { useFirstLoad } from '../../lib/workspaceSync'
+import { Skeleton } from './Skeleton'
 
 export function PageHeader({ title, subtitle, actions, icon }: { title: string; subtitle?: string; actions?: ReactNode; icon?: ReactNode }) {
   return (
@@ -25,7 +27,12 @@ export function Panel({ title, icon, actions, children, className = '' }: { titl
   )
 }
 
-export function EmptyState({ icon, message, action, compact }: { icon: ReactNode; message: string; action?: ReactNode; compact?: boolean }) {
+/**
+ * "Nothing here" for a section. While the account's data is loading for the first time in this browser nobody knows yet whether
+ * it is empty, so it shows a skeleton instead (`always` is for messages that do not depend on the data).
+ */
+export function EmptyState({ icon, message, action, compact, always }: { icon: ReactNode; message: string; action?: ReactNode; compact?: boolean; always?: boolean }) {
+  if (useFirstLoad() && !always) return <Skeleton rows={compact ? 2 : 4} />
   return (
     <div className={`flex flex-col items-center justify-center text-center ${compact ? 'gap-2 px-4 py-8' : 'gap-3 px-6 py-14'}`}>
       <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blush text-blush-ink" aria-hidden="true">{icon}</div>

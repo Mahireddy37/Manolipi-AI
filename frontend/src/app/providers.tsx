@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useWorkspace } from '../data/hooks'
 import { processDueReminders } from '../data/repository'
+import { BOOT_PREFS_KEY, getSession } from '../data/store'
 import { startAuthSync } from '../lib/authSync'
 import { trackLocation } from '../lib/assistantContext'
 import { serverNotifications } from '../lib/inbox'
@@ -10,10 +11,10 @@ import { onNewNotifications, startRealtime } from '../lib/realtime'
 import { startWorkspaceSync } from '../lib/workspaceSync'
 import { ToastProvider, useToast } from '../components/ui/Toast'
 
-/** Applies theme + accessibility preferences to <html>. */
+/** Applies theme + accessibility preferences to <html>, before paint, and leaves them for the boot script of the next visit. */
 function PreferenceApplier() {
   const { settings } = useWorkspace()
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
@@ -25,6 +26,10 @@ function PreferenceApplier() {
     root.dataset.contrast = settings.highContrast ? 'high' : 'normal'
     root.dataset.motion = settings.reduceMotion ? 'reduce' : 'normal'
     root.style.setProperty('--font-scale', settings.largeText ? '1.125' : '1')
+    try {
+      const { theme, highContrast, reduceMotion, largeText } = settings
+      if (getSession()) localStorage.setItem(BOOT_PREFS_KEY, JSON.stringify({ theme, highContrast, reduceMotion, largeText }))
+    } catch { /* storage unavailable */ }
     return () => mq.removeEventListener('change', apply)
   }, [settings])
   return null

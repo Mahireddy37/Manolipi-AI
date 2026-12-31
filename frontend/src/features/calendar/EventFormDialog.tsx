@@ -10,7 +10,7 @@ import type { CalendarEvent } from '../../data/types'
 
 export function EventFormDialog({ open, onClose, event, defaultDate, defaultTime, onSaved }: { open: boolean; onClose: () => void; event?: CalendarEvent | null; defaultDate?: string; defaultTime?: string; onSaved?: (e: CalendarEvent) => void }) {
   const ws = useWorkspace()
-  const tzs = useMemo(() => allTimezones(), [])
+  const tzs = useMemo(() => (open ? allTimezones() : []), [open])
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [allDay, setAllDay] = useState(false)

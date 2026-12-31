@@ -8,6 +8,9 @@ const landing = (p: Page) => p.getByRole('heading', { level: 1, name: /Think cle
 const authKeys = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter((k) => /^sb-|^mindflow\.(session|workspace\.active)/.test(k)))
 const workspaceCopies = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('mindflow.workspace.v1:0')))
 
+/** Waits until the workspace was loaded into this browser and nothing is left to upload. */
+const synced = (p: Page) => expect.poll(() => p.evaluate(() => { const k = Object.keys(localStorage); return k.some((x) => x.endsWith(':synced')) && !k.some((x) => x.endsWith(':pending')) })).toBe(true)
+
 /** Records, on every frame from the first, whether the landing page, Login or the signed-in app was on screen. */
 const watchScreens = (p: Page) => p.addInitScript(() => {
   const seen = new Set<string>(); (window as unknown as { seen: Set<string> }).seen = seen
@@ -90,8 +93,9 @@ test.describe('persistent sign-in', () => {
     expect((await authKeys(page)).length).toBe(3)
   })
 
-  test('a session revoked while away ends on Login without showing the workspace', async ({ page, sb }) => {
+  test('a session revoked while away ends on Login and leaves no cached workspace behind', async ({ page, sb }) => {
     await login(page, 'a@example.test')
+    await synced(page)
     await page.goto('/privacy-policy')
     await expireToken(page)
     sb.users.delete('a@example.test')
@@ -99,8 +103,9 @@ test.describe('persistent sign-in', () => {
     await page.goto('/tasks/all')
     await expect(page).toHaveURL(/\/login$/)
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-    expect(await seen(page)).toEqual(['login'])
+    expect(await seen(page)).not.toContain('landing') // the app may show its own cached copy until Supabase rejects the session
     expect(await authKeys(page)).toEqual([])
+    expect(await workspaceCopies(page)).toEqual([])
   })
 })
 
